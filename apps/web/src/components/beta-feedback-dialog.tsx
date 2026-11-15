@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { submitBetaFeedback } from "@/lib/api";
-import { CheckIcon, AlertIcon } from "./ui";
+import { AlertBanner, CheckIcon, CloseIcon } from "./ui";
 
 export function BetaFeedbackDialog({ projectId }: { projectId?: string }) {
   const [open, setOpen] = useState(false);
@@ -78,24 +78,18 @@ export function BetaFeedbackDialog({ projectId }: { projectId?: string }) {
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="absolute top-4 right-4 flex h-9 w-9 items-center justify-center rounded-[6px] text-locked hover:bg-borda/50 hover:text-ink cursor-pointer"
+              className="absolute top-3.5 right-3.5 flex h-11 w-11 items-center justify-center rounded-[8px] text-locked hover:bg-borda/50 hover:text-ink transition-[background-color,color,transform] duration-150 active:scale-[0.97] cursor-pointer"
               aria-label="Fechar"
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-5 w-5">
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
+              <CloseIcon className="h-5 w-5" />
             </button>
 
-            <div className="mb-6 space-y-1">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-purple">
-                Coorte do Piloto Acadêmico (T6.5)
-              </span>
-              <h2 id="feedback-dialog-title" className="font-serif text-2xl font-bold text-ink">
-                Avaliação da Experiência
+            <div className="mb-6 space-y-1 pr-10">
+              <h2 id="feedback-dialog-title" className="font-editorial text-2xl text-ink">
+                Avaliação da experiência
               </h2>
               <p className="text-[14px] text-locked">
-                Sua resposta calibrará os modelos de orientação e o preço de sustentabilidade do projeto.
+                Sua resposta calibra o orientador e a sustentabilidade do piloto acadêmico.
               </p>
             </div>
 
@@ -104,15 +98,15 @@ export function BetaFeedbackDialog({ projectId }: { projectId?: string }) {
                 <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-done/20 text-done">
                   <CheckIcon className="h-6 w-6" />
                 </div>
-                <h3 className="font-serif text-lg font-bold text-ink">Parecer registrado com sucesso</h3>
+                <h3 className="font-editorial text-xl text-ink">Parecer registrado com sucesso</h3>
                 <p className="text-[14px] text-locked">
-                  Agradecemos imensamente sua colaboração para o desenvolvimento de uma orientação acadêmica rigorosa e fundamentada.
+                  Agradecemos sua colaboração para o desenvolvimento de uma orientação acadêmica rigorosa e fundamentada.
                 </p>
                 <div className="pt-2">
                   <button
                     type="button"
                     onClick={() => setOpen(false)}
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-[8px] bg-purple px-5 text-[14px] font-bold text-paper transition hover:bg-purple/90 cursor-pointer"
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-[10px] bg-purple px-5 text-[14px] font-medium text-paper transition-[background-color,transform] duration-150 hover:bg-purple/90 active:scale-[0.98] cursor-pointer"
                   >
                     Concluir
                   </button>
@@ -120,12 +114,7 @@ export function BetaFeedbackDialog({ projectId }: { projectId?: string }) {
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-5">
-                {error && (
-                  <div className="flex items-start gap-2 rounded-[8px] border border-orange/40 bg-orange/10 p-3 text-[13px] text-ink">
-                    <AlertIcon className="h-4 w-4 shrink-0 text-orange" />
-                    <span>{error}</span>
-                  </div>
-                )}
+                {error && <AlertBanner variant="error">{error}</AlertBanner>}
 
                 {/* Rating 1: Geral */}
                 <div className="space-y-1.5">
@@ -138,7 +127,7 @@ export function BetaFeedbackDialog({ projectId }: { projectId?: string }) {
                         key={val}
                         type="button"
                         onClick={() => setOverallRating(val)}
-                        className={`flex h-10 w-10 items-center justify-center rounded-[8px] border text-[14px] font-bold transition cursor-pointer ${
+                        className={`flex h-11 w-11 items-center justify-center rounded-[8px] border text-[14px] font-bold tabular-nums transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] cursor-pointer ${
                           overallRating === val
                             ? "border-purple bg-purple text-paper"
                             : "border-borda bg-superficie text-ink hover:bg-borda/30"

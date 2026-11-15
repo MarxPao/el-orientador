@@ -27,7 +27,7 @@ import {
   Project,
 } from "@/lib/api";
 import { AppHeader } from "@/components/app-header";
-import { AlertBanner, Button } from "@/components/ui";
+import { AlertBanner, Button, CloseIcon } from "@/components/ui";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -84,13 +84,13 @@ function RepoResultCard({
 
   const repoBadgeStyle =
     item.source === "scielo"
-      ? "bg-orange/15 text-orange border-orange/30"
+      ? "bg-orange/15 text-[#9A4205] border-orange/35"
       : item.source === "bdtd"
       ? "bg-purple/15 text-purple border-purple/30"
-      : "bg-ink/10 text-ink border-borda";
+      : "bg-ink/10 text-ink border-[var(--border-subtle)]";
 
   return (
-    <div className="rounded-[12px] border border-borda bg-superficie p-4 flex flex-col gap-2.5 transition hover:border-purple/30">
+    <div className="rounded-[12px] border border-[var(--border-subtle)] bg-superficie p-4 flex flex-col gap-2.5 transition hover:border-purple/35">
       <div className="flex items-start justify-between gap-3">
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-1.5 mb-1 text-[11px]">
@@ -461,7 +461,9 @@ function ReferenciasInner() {
     if (!getToken()) { leave(); return; }
     api<Project>(`/projects/${id}`)
       .then(setProject)
-      .catch(() => {});
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 401) leave();
+      });
     listDocuments(id)
       .then((docs) => { setDocuments(docs); setLoadingDocs(false); })
       .catch((e) => {
@@ -713,12 +715,20 @@ function ReferenciasInner() {
         </nav>
 
         <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
-          <h1 className="font-display text-[28px] text-ink">Referências bibliográficas</h1>
+          <div>
+            <h1 className="font-editorial font-bold text-[30px] sm:text-[34px] leading-tight tracking-tight text-ink">
+              Referências bibliográficas
+            </h1>
+            <p className="mt-1 text-[14px] text-locked">
+              Gerencie sua biblioteca, importe PDFs e verifique consistência das citações.
+            </p>
+          </div>
           <div className="flex items-center gap-2">
             <select
               value={exportFormat}
               onChange={(e) => setExportFormat(e.target.value as typeof exportFormat)}
-              className="h-9 rounded-[8px] border border-borda bg-superficie px-2.5 text-[13px] text-ink focus:border-purple outline-none"
+              aria-label="Formato de exportação"
+              className="h-[44px] rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-input)] px-3 text-[13px] text-ink focus:border-purple outline-none transition-[border-color] duration-150"
             >
               <option value="abnt">ABNT (TXT)</option>
               <option value="bibtex">BibTeX (.bib)</option>
@@ -740,22 +750,39 @@ function ReferenciasInner() {
         {notice && (
           <div className="mb-4 rounded-[10px] bg-done/15 border border-done/30 px-4 py-3 text-[14px] text-done flex items-center gap-2">
             <svg viewBox="0 0 16 16" fill="none" className="h-4 w-4 shrink-0"><path d="M3 8.5l3 3 7-7" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" /></svg>
-            {notice}
-            <button onClick={() => setNotice(null)} className="ml-auto text-done/60 hover:text-done">×</button>
+            <span className="flex-1">{notice}</span>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              aria-label="Fechar aviso"
+              className="ml-auto inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-done/70 hover:bg-done/10 hover:text-done transition cursor-pointer"
+            >
+              <CloseIcon className="h-3.5 w-3.5" />
+            </button>
           </div>
         )}
-        {error && <AlertBanner variant="error" className="mb-4">{error}<button onClick={() => setError(null)} className="ml-3 underline">Fechar</button></AlertBanner>}
+        {error && (
+          <AlertBanner variant="error" className="mb-4 flex items-center justify-between gap-3">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError(null)} className="shrink-0 text-[13px] font-semibold underline cursor-pointer">
+              Fechar
+            </button>
+          </AlertBanner>
+        )}
 
         {/* Tab bar */}
-        <div className="flex gap-1 rounded-[12px] bg-borda/30 p-1 mb-6">
+        <div role="tablist" aria-label="Seções de referências" className="flex flex-wrap sm:flex-nowrap gap-1 rounded-[12px] bg-[var(--surface-muted)] border border-[var(--border-subtle)] p-1 mb-6">
           {tabs.map((t) => (
             <button
               key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.key}
               onClick={() => setTab(t.key)}
               className={[
-                "flex-1 rounded-[9px] py-2 text-[13px] font-medium transition",
+                "flex-1 min-w-[130px] sm:min-w-0 min-h-[40px] rounded-[9px] px-3 py-2 text-[13px] font-medium tabular-nums transition cursor-pointer",
                 tab === t.key
-                  ? "bg-superficie text-ink shadow-sm"
+                  ? "bg-superficie text-ink shadow-sm border border-[var(--border-subtle)]"
                   : "text-locked hover:text-ink",
               ].join(" ")}
             >
@@ -772,9 +799,22 @@ function ReferenciasInner() {
                 <Spinner size={18} /> Carregando referências…
               </div>
             ) : documents.length === 0 ? (
-              <div className="rounded-[14px] border border-dashed border-borda p-10 text-center">
-                <p className="text-[15px] text-locked">Nenhuma referência ainda.</p>
-                <p className="mt-1 text-[13px] text-locked">Use a aba &quot;Buscar &amp; importar&quot; para adicionar.</p>
+              <div className="sheet-elevated rounded-[16px] p-10 text-center">
+                <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-purple/10 text-purple">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="h-5 w-5" aria-hidden="true">
+                    <path d="M4 19.5A2.5 2.5 0 016.5 17H20" strokeLinecap="round" strokeLinejoin="round" />
+                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </div>
+                <p className="font-editorial text-lg font-semibold text-ink">Sua biblioteca ainda está vazia</p>
+                <p className="mt-1.5 text-[14px] text-locked max-w-[44ch] mx-auto">
+                  Busque artigos no SciELO, BDTD e OpenAlex, importe por DOI ou envie seus PDFs para começar a construir a base do trabalho.
+                </p>
+                <div className="mt-5 flex justify-center">
+                  <Button type="button" variant="primary" onClick={() => setTab("buscar")}>
+                    + Buscar &amp; importar referência
+                  </Button>
+                </div>
               </div>
             ) : (
               documents.map((doc) => (
@@ -969,9 +1009,9 @@ function ReferenciasInner() {
                   onChange={(e) => setDoiInput(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && handleDoiSearch()}
                   placeholder="10.1016/j.compedu.2021.104… ou https://doi.org/…"
-                  className="flex-1 h-11 rounded-[10px] border border-borda bg-superficie px-4 text-[15px] font-mono text-ink focus:border-purple outline-none transition"
+                  className="flex-1 h-11 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-input)] px-4 text-[15px] font-mono text-ink focus:border-purple outline-none transition-[border-color] duration-150"
                 />
-                <Button type="button" variant="primary" onClick={handleDoiSearch} disabled={searching || !doiInput.trim()}>
+                <Button type="button" variant="secondary" onClick={handleDoiSearch} disabled={searching || !doiInput.trim()}>
                   Buscar
                 </Button>
               </div>
@@ -997,7 +1037,7 @@ function ReferenciasInner() {
             </section>
 
             {/* Colar referências em texto */}
-            <section className="pt-2 border-t border-borda">
+            <section className="pt-2 border-t border-[var(--border-subtle)]">
               <h2 className="text-[15px] font-semibold text-ink mb-1">Colar referências em texto</h2>
               <p className="text-[13px] text-locked mb-3">Uma por linha, em qualquer formato (ABNT, APA, Vancouver…)</p>
               <textarea
@@ -1005,7 +1045,7 @@ function ReferenciasInner() {
                 onChange={(e) => setPasteInput(e.target.value)}
                 rows={5}
                 placeholder={"SILVA, João. Título do livro. São Paulo: Editora, 2020.\nSMITH, J. (2019). Article title. Journal, 3(2), 10–20."}
-                className="w-full rounded-[10px] border border-borda bg-superficie px-4 py-3 text-[14px] text-ink focus:border-purple outline-none resize-y transition"
+                className="w-full rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-input)] px-4 py-3 text-[14px] text-ink focus:border-purple outline-none resize-y transition-[border-color] duration-150"
               />
               <div className="mt-2 flex justify-end">
                 <Button type="button" variant="primary" onClick={handlePasteImport} disabled={pasting || !pasteInput.trim()}>
@@ -1098,7 +1138,7 @@ function ReferenciasInner() {
                     <p className="font-semibold text-[15px] text-ink">
                       {consistency.ok ? "Tudo consistente!" : `${consistency.issues.length} problema${consistency.issues.length > 1 ? "s" : ""} encontrado${consistency.issues.length > 1 ? "s" : ""}`}
                     </p>
-                    <p className="text-[13px] text-locked">
+                    <p className="text-[13px] text-locked tabular-nums">
                       {consistency.total_documents} documento{consistency.total_documents !== 1 ? "s" : ""} · {consistency.cited_document_ids.length} citado{consistency.cited_document_ids.length !== 1 ? "s" : ""} · {consistency.uncited_document_ids.length} não citado{consistency.uncited_document_ids.length !== 1 ? "s" : ""}
                     </p>
                   </div>
@@ -1108,18 +1148,19 @@ function ReferenciasInner() {
                 {consistency.issues.length > 0 && (
                   <ul className="space-y-2.5">
                     {consistency.issues.map((issue, i) => (
-                      <li key={i} className="flex items-start gap-3 rounded-[10px] border border-borda bg-superficie px-4 py-3">
+                      <li key={i} className="flex items-start gap-3 rounded-[10px] border border-[var(--border-subtle)] bg-superficie px-4 py-3">
                         <span className={["mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full", severityDot(issue.severity)].join(" ")} />
                         <div>
                           <p className="text-[14px] text-ink">{issue.message}</p>
                           {(issue.document_title || issue.section_title) && (
                             <p className="text-[12px] text-locked mt-0.5">
-                              {issue.document_title && <span>📄 {issue.document_title}</span>}
-                              {issue.section_title && <span> · 📝 {issue.section_title}</span>}
+                              {issue.document_title && <span>Documento: {issue.document_title}</span>}
+                              {issue.document_title && issue.section_title && <span> · </span>}
+                              {issue.section_title && <span>Seção: {issue.section_title}</span>}
                             </p>
                           )}
                         </div>
-                        <span className={["ml-auto shrink-0 rounded-full px-2 py-px text-[11px] font-bold uppercase", issue.severity === "error" ? "bg-brand-red/15 text-brand-red" : "bg-orange/20 text-ink"].join(" ")}>
+                        <span className={["ml-auto shrink-0 rounded-full px-2 py-px text-[11px] font-bold uppercase", issue.severity === "error" ? "bg-brand-red/15 text-brand-red" : "bg-orange/20 text-[#9A4205]"].join(" ")}>
                           {issue.severity === "error" ? "Erro" : "Aviso"}
                         </span>
                       </li>

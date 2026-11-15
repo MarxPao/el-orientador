@@ -34,9 +34,9 @@ function Spinner({ size = 16 }: { size?: number }) {
 
 function RubricBadge({ label, score }: { label: string; score: number }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-[8px] border border-borda bg-superficie px-3 py-2 text-center">
+    <div className="flex flex-col items-center justify-center rounded-[8px] border border-[var(--border-subtle)] bg-superficie px-3 py-2 text-center">
       <span className="text-[11px] font-medium text-locked uppercase tracking-wider">{label}</span>
-      <span className="mt-0.5 font-display text-[16px] text-purple font-semibold">{score} / 3</span>
+      <span className="mt-0.5 font-editorial text-[17px] font-semibold tabular-nums text-purple">{score} / 3</span>
     </div>
   );
 }
@@ -68,7 +68,9 @@ function DefesaInner() {
 
     api<Project>(`/projects/${id}`)
       .then(setProject)
-      .catch(() => {});
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 401) leave();
+      });
 
     listBancaSessions(id)
       .then((res) => {
@@ -184,43 +186,46 @@ function DefesaInner() {
         {!activeSession && !loading && (
           <div className="space-y-8">
             <div>
-              <h1 className="font-display text-[28px] text-ink leading-tight">Simulador de Defesa de Banca Acadêmica</h1>
+              <h1 className="font-editorial font-bold text-[30px] sm:text-[34px] text-ink leading-tight tracking-tight">
+                Simulador de Defesa de Banca Acadêmica
+              </h1>
               <p className="mt-2 text-[15px] text-locked leading-relaxed">
                 Treine sua sustentação oral diante de um examinador acadêmico. A banca formula perguntas afiadas baseadas
                 diretamente no texto que você escreveu no manuscrito e nas evidências verificadas na literatura.
               </p>
               {contextSummary && (
-                <div className="mt-3 inline-flex items-center gap-2 rounded-[8px] bg-purple/10 px-3 py-1 text-[12px] font-medium text-purple">
+                <div className="mt-3 inline-flex items-center gap-2 rounded-[8px] bg-purple/10 px-3 py-1 text-[12px] font-medium tabular-nums text-purple">
                   <span>Base compilada: {contextSummary.sections_count} seções do manuscrito e {contextSummary.claims_count} alegações verificadas</span>
                 </div>
               )}
             </div>
 
             {/* Painel de seleção de examinador */}
-            <div className="rounded-[14px] border border-borda bg-superficie p-6 shadow-sm">
-              <h2 className="text-[16px] font-semibold text-ink mb-1">Escolha o Perfil do Membro da Banca</h2>
+            <div className="sheet-elevated rounded-[16px] p-6">
+              <h2 className="font-editorial text-[18px] font-semibold text-ink mb-1">
+                Escolha o Perfil do Membro da Banca
+              </h2>
               <p className="text-[13px] text-locked mb-5">
                 Selecione a postura avaliativa que deseja enfrentar para calibrar sua preparação:
               </p>
 
               <div className="grid gap-4 sm:grid-cols-2">
                 {/* Perfil Estrito */}
-                <div
-                  role="button"
-                  tabIndex={0}
+                <button
+                  type="button"
+                  aria-pressed={selectedProfile === "estrito"}
                   onClick={() => setSelectedProfile("estrito")}
-                  onKeyDown={(e) => e.key === "Enter" && setSelectedProfile("estrito")}
                   className={[
                     "rounded-[12px] border p-4 cursor-pointer transition select-none text-left flex flex-col justify-between",
                     selectedProfile === "estrito"
                       ? "border-purple bg-purple/5 ring-1 ring-purple"
-                      : "border-borda hover:border-purple/40 bg-paper/40",
+                      : "border-[var(--border-subtle)] hover:border-purple/40 bg-paper/40",
                   ].join(" ")}
                 >
                   <div>
                     <div className="flex items-center justify-between mb-2">
                       <span className="font-semibold text-[15px] text-ink">Examinador Metodológico</span>
-                      <span className="text-[11px] font-bold uppercase tracking-wider rounded px-2 py-0.5 bg-orange/15 text-orange">
+                      <span className="text-[11px] font-bold uppercase tracking-wider rounded px-2 py-0.5 bg-orange/15 text-[#9A4205]">
                         Estrito
                       </span>
                     </div>
@@ -229,22 +234,21 @@ function DefesaInner() {
                       risco de viés e contraexemplos não respondidos.
                     </p>
                   </div>
-                  <div className="mt-4 pt-3 border-t border-borda/60 text-[12px] text-locked italic">
+                  <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] text-[12px] text-locked italic">
                     Ideal para testar a solidez dos seus dados e métodos.
                   </div>
-                </div>
+                </button>
 
                 {/* Perfil Construtivo */}
-                <div
-                  role="button"
-                  tabIndex={0}
+                <button
+                  type="button"
+                  aria-pressed={selectedProfile === "construtivo"}
                   onClick={() => setSelectedProfile("construtivo")}
-                  onKeyDown={(e) => e.key === "Enter" && setSelectedProfile("construtivo")}
                   className={[
                     "rounded-[12px] border p-4 cursor-pointer transition select-none text-left flex flex-col justify-between",
                     selectedProfile === "construtivo"
                       ? "border-purple bg-purple/5 ring-1 ring-purple"
-                      : "border-borda hover:border-purple/40 bg-paper/40",
+                      : "border-[var(--border-subtle)] hover:border-purple/40 bg-paper/40",
                   ].join(" ")}
                 >
                   <div>
@@ -259,10 +263,10 @@ function DefesaInner() {
                       contribuição e perspectivas futuras.
                     </p>
                   </div>
-                  <div className="mt-4 pt-3 border-t border-borda/60 text-[12px] text-locked italic">
+                  <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] text-[12px] text-locked italic">
                     Ideal para testar o domínio teórico e o impacto prático.
                   </div>
-                </div>
+                </button>
               </div>
 
               <div className="mt-6 flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-borda">
@@ -457,13 +461,13 @@ function DefesaInner() {
         {/* ── TELA 3: Ata de Simulação / Parecer Final ── */}
         {activeSession && activeSession.status === "completed" && activeSession.final_report && (
           <div className="space-y-6">
-            <div className="rounded-[14px] border-2 border-borda bg-superficie p-8 space-y-6 shadow-sm">
+            <div className="sheet-elevated rounded-[16px] p-8 space-y-6">
               {/* Cabeçalho da Ata */}
-              <div className="text-center border-b border-borda pb-6">
+              <div className="text-center border-b border-[var(--border-subtle)] pb-6">
                 <span className="text-[11px] font-bold uppercase tracking-widest text-locked">
                   Comitê de Avaliação de Pós-Graduação &amp; Pesquisa
                 </span>
-                <h2 className="mt-1 font-display text-[24px] text-ink uppercase tracking-wide">
+                <h2 className="mt-1 font-editorial text-[24px] font-bold text-ink tracking-tight">
                   Ata de Simulação de Defesa Acadêmica
                 </h2>
                 {project && (
@@ -474,7 +478,7 @@ function DefesaInner() {
               </div>
 
               {/* Veredito e Nota Geral */}
-              <div className="rounded-[12px] border border-borda bg-paper/60 p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="panel-recessed rounded-[12px] p-5 flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <span className="text-[11px] font-bold uppercase tracking-wider text-locked">Veredito da Banca</span>
                   <p className="text-[18px] font-semibold text-ink mt-0.5">
@@ -483,7 +487,7 @@ function DefesaInner() {
                 </div>
                 <div className="text-right">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-locked">Nota Global de Sustentação</span>
-                  <p className="font-display text-[28px] text-purple font-bold leading-none mt-0.5">
+                  <p className="font-editorial text-[28px] tabular-nums text-purple font-bold leading-none mt-0.5">
                     {activeSession.final_report.overall_score} <span className="text-[16px] text-locked font-normal">/ 10.0</span>
                   </p>
                 </div>
@@ -509,7 +513,7 @@ function DefesaInner() {
 
               {/* Vulnerabilidades */}
               <div>
-                <h3 className="text-[14px] font-bold uppercase tracking-wider text-orange flex items-center gap-2 mb-3">
+                <h3 className="text-[14px] font-bold uppercase tracking-wider text-[#9A4205] flex items-center gap-2 mb-3">
                   <svg viewBox="0 0 16 16" fill="currentColor" className="h-4 w-4">
                     <path d="M8 1a7 7 0 100 14A7 7 0 008 1zm-.75 4a.75.75 0 011.5 0v4a.75.75 0 01-1.5 0V5zm.75 7.5a1 1 0 100-2 1 1 0 000 2z" />
                   </svg>
@@ -518,7 +522,7 @@ function DefesaInner() {
                 <ul className="space-y-2">
                   {activeSession.final_report.vulnerabilities.map((vuln, i) => (
                     <li key={i} className="text-[14px] text-ink leading-relaxed flex items-start gap-2">
-                      <span className="text-orange font-bold shrink-0">!</span>
+                      <span className="text-[#9A4205] font-bold shrink-0">!</span>
                       <span>{vuln}</span>
                     </li>
                   ))}

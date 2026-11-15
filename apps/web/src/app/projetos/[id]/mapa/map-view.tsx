@@ -27,6 +27,7 @@ import {
   AlertBanner,
   Button,
   CheckIcon,
+  CloseIcon,
   GapIcon,
   LockIcon,
 } from "@/components/ui";
@@ -321,7 +322,7 @@ export default function MapView({ id }: { id: string }) {
 
   const { nodes, edges } = useMemo(() => {
     const list = data?.nodes ?? [];
-    const radius = Math.max(165, list.length * 48);
+    const radius = Math.min(2200, Math.max(165, Math.round(Math.sqrt(list.length) * 145)));
     const posMap = new Map<string, { x: number; y: number }>();
     const activeLink = visibleLinks.find((l) => l.id === selectedId) ?? null;
 
@@ -363,7 +364,7 @@ export default function MapView({ id }: { id: string }) {
           id: gapNodeId,
           position: midPos,
           data: {
-            label: `[Lacuna] ${labelOf.get(g.concept_a) ?? g.concept_a} ↔ ${
+            label: `[Não encontrado nas buscas · Experimental] ${labelOf.get(g.concept_a) ?? g.concept_a} ↔ ${
               labelOf.get(g.concept_b) ?? g.concept_b
             }`,
           },
@@ -469,9 +470,11 @@ export default function MapView({ id }: { id: string }) {
       <AppHeader projectId={id} />
 
       <main className="mx-auto w-full max-w-[1440px] flex-1 px-6 py-8 sm:px-10 space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-borda pb-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
           <div>
-            <h1 className="font-display text-3xl sm:text-[36px] text-ink">Mapa de conhecimento</h1>
+            <h1 className="font-editorial font-bold text-3xl sm:text-[34px] leading-tight tracking-tight text-ink">
+              Mapa de conhecimento
+            </h1>
             <p className="mt-1 text-[15px] text-locked">
               Conceitos extraídos da bibliografia e ligações apoiadas em trechos literais verificados.
             </p>
@@ -493,11 +496,11 @@ export default function MapView({ id }: { id: string }) {
         {/* Bancada de Upload de PDF + Análise Guiada e Confronto Lado a Lado */}
         <section
           aria-label="Bancada de upload e análise guiada de PDFs"
-          className="rounded-[16px] border border-borda bg-superficie p-6 space-y-5"
+          className="sheet-elevated rounded-[16px] p-6 space-y-5"
         >
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-borda pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
             <div>
-              <h2 className="font-display text-2xl text-ink">
+              <h2 className="font-editorial font-semibold text-[22px] text-ink">
                 Bancada de análise guiada e confronto de textos
               </h2>
               <p className="mt-0.5 text-[14px] text-locked">
@@ -516,7 +519,7 @@ export default function MapView({ id }: { id: string }) {
                 onChange={(e) => setPdfTitleInput(e.target.value)}
                 aria-label="Título do artigo (opcional)"
                 placeholder="Título do artigo (opcional)"
-                className="h-[42px] rounded-[10px] border border-borda bg-paper/50 px-3 text-[14px] text-ink"
+                className="h-[44px] rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-input)] px-3 text-[14px] text-ink focus:border-purple outline-none transition-[border-color] duration-150"
               />
               <PdfFileField />
               <Button type="submit" variant="secondary" disabled={uploadingPdf}>
@@ -604,9 +607,14 @@ export default function MapView({ id }: { id: string }) {
 
                     {/* Raio-X da Tese Central */}
                     <div className="rounded-[10px] border border-borda bg-superficie p-3.5 space-y-1">
-                      <span className="text-[12px] font-bold uppercase tracking-wider text-purple">
-                        Tese central extraída do texto
-                      </span>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[12px] font-bold uppercase tracking-wider text-purple">
+                          Síntese central (gerada por IA · não é evidência)
+                        </span>
+                        <span className="rounded-[6px] border border-purple/30 bg-skipped-bg px-2 py-0.5 text-[11px] font-bold uppercase text-purple">
+                          Experimental · requer verificação
+                        </span>
+                      </div>
                       <p className="text-[15px] font-medium text-ink leading-relaxed">
                         {activeDocGuide.core_thesis}
                       </p>
@@ -778,7 +786,7 @@ export default function MapView({ id }: { id: string }) {
                             PDF 2: {docGuideB.title} ({docGuideB.year ?? "s.d."})
                           </th>
                           <th className="p-3.5 w-1/5 text-purple">
-                            Diagnóstico do Orientador
+                            Sugestão de Articulação (Experimental)
                           </th>
                         </tr>
                       </thead>
@@ -867,8 +875,16 @@ export default function MapView({ id }: { id: string }) {
         )}
 
         {empty && (
-          <div className="rounded-[16px] border border-borda bg-superficie p-8 text-[15px] text-locked">
-            Ainda não há conceitos neste projeto. Envie PDFs para a biblioteca ou busque artigos por DOI para gerar o mapa.
+          <div className="sheet-elevated rounded-[16px] p-8 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="font-editorial text-lg font-semibold text-ink">Ainda não há conceitos neste projeto</p>
+              <p className="mt-1 text-[14px] text-locked max-w-[54ch]">
+                Envie PDFs na bancada acima ou busque artigos por DOI na biblioteca de referências para gerar o grafo de ligações.
+              </p>
+            </div>
+            <Button type="button" variant="secondary" onClick={() => router.push(`/projetos/${id}/referencias`)}>
+              Abrir Referências
+            </Button>
           </div>
         )}
 
@@ -877,7 +893,7 @@ export default function MapView({ id }: { id: string }) {
             {/* Barra de Filtros */}
             <section
               aria-label="Filtros do mapa"
-              className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-[12px] border border-borda bg-superficie px-5 py-3 text-[15px]"
+              className="sheet-elevated flex flex-wrap items-center gap-x-6 gap-y-2 rounded-[12px] px-5 py-3 text-[15px]"
             >
               <span className="text-[13px] font-bold uppercase tracking-wider text-locked">
                 Exibir no grafo:
@@ -923,12 +939,13 @@ export default function MapView({ id }: { id: string }) {
               <div className="lg:col-span-7 space-y-6">
                 <section
                   aria-label="Grafo de conceitos"
-                  className="hidden h-[500px] overflow-hidden rounded-[16px] border border-borda bg-superficie md:block"
+                  className="sheet-elevated hidden h-[500px] overflow-hidden rounded-[16px] md:block"
                 >
                   <ReactFlow
                     nodes={nodes}
                     edges={edges}
                     fitView
+                    minZoom={0.08}
                     nodesConnectable={false}
                     onEdgeClick={(_, edge) => {
                       if (!edge.id.startsWith("edge-gap-")) {
@@ -951,13 +968,18 @@ export default function MapView({ id }: { id: string }) {
                 {(data.gaps ?? []).length > 0 && (
                   <section
                     aria-label="Lacunas de pesquisa"
-                    className="rounded-[16px] border border-borda bg-superficie p-6 space-y-4"
+                    className="sheet-elevated rounded-[16px] p-6 space-y-4"
                   >
-                    <div className="flex items-center gap-2">
-                      <GapIcon className="h-5 w-5 text-purple" />
-                      <h2 className="font-display text-2xl text-ink">
-                        Lacunas de pesquisa ({(data.gaps ?? []).length})
-                      </h2>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <GapIcon className="h-5 w-5 text-purple" />
+                        <h2 className="font-editorial font-semibold text-[22px] text-ink tabular-nums">
+                          Lacunas nas buscas feitas ({(data.gaps ?? []).length})
+                        </h2>
+                      </div>
+                      <span className="rounded-[6px] border border-purple/30 bg-skipped-bg px-2.5 py-0.5 text-[12px] font-bold uppercase text-purple">
+                        Experimental · não afirma inexistência na literatura
+                      </span>
                     </div>
 
                     <ul className="space-y-3 text-[15px]">
@@ -1004,9 +1026,9 @@ export default function MapView({ id }: { id: string }) {
               {/* Coluna lateral: Lista de Ligações e Painel de Evidência */}
               <section
                 aria-label="Lista de ligações"
-                className="lg:col-span-5 rounded-[16px] border border-borda bg-superficie p-6 space-y-4"
+                className="sheet-elevated lg:col-span-5 rounded-[16px] p-6 space-y-4"
               >
-                <h2 className="font-display text-2xl text-ink">
+                <h2 className="font-editorial font-semibold text-[22px] text-ink tabular-nums">
                   Ligações ({visibleLinks.length})
                 </h2>
 
@@ -1078,25 +1100,26 @@ export default function MapView({ id }: { id: string }) {
 
         {/* Modal de Leitura Lado a Lado: Trecho Verificado × PDF Original */}
         {previewPdf && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-4 sm:p-6">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/55 backdrop-blur-[2px] p-4 sm:p-6">
             <div
               role="dialog"
               aria-modal="true"
               aria-label="Visualização lado a lado do PDF"
-              className="flex h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-[16px] border border-borda bg-paper shadow-xl"
+              className="flex h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-[16px] border border-[var(--border-subtle)] bg-paper shadow-[var(--shadow-popover)]"
             >
-              <div className="flex items-center justify-between border-b border-borda bg-superficie px-6 py-4">
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-superficie px-6 py-4">
                 <div>
-                  <span className="text-[13px] font-bold uppercase tracking-wider text-purple">
+                  <span className="text-[13px] font-bold uppercase tracking-wider text-purple tabular-nums">
                     Inspeção de Fonte Original · Página {previewPdf.page}
                   </span>
-                  <h3 className="font-display text-xl text-ink">{previewPdf.title}</h3>
+                  <h3 className="font-editorial font-semibold text-xl text-ink">{previewPdf.title}</h3>
                 </div>
                 <button
                   type="button"
                   onClick={() => setPreviewPdf(null)}
-                  className="inline-flex min-h-[44px] items-center rounded-[10px] border border-borda px-4 text-[15px] font-bold text-ink hover:bg-paper cursor-pointer"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-[10px] border border-[var(--border-subtle)] px-4 text-[14px] font-bold text-ink hover:bg-paper transition cursor-pointer"
                 >
+                  <CloseIcon className="h-4 w-4" />
                   Fechar visualização
                 </button>
               </div>

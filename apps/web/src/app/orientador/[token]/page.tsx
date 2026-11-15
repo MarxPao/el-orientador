@@ -1,5 +1,13 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import AdvisorShareView from "./advisor-share-view";
+
+export const metadata: Metadata = {
+  robots: {
+    index: false,
+    follow: false,
+  },
+};
 
 async function AdvisorShareRoute({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;

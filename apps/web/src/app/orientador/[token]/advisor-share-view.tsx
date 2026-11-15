@@ -76,8 +76,8 @@ export default function AdvisorShareView({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
-  const [advisorName, setAdvisorName] = useState("Profa. Dra. Helena Costa");
-  const [advisorEmail, setAdvisorEmail] = useState("helena.costa@ufjf.br");
+  const [advisorName, setAdvisorName] = useState("");
+  const [advisorEmail, setAdvisorEmail] = useState("");
   const [anchorQuote, setAnchorQuote] = useState<string | null>(null);
   const [commentText, setCommentText] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -316,7 +316,7 @@ export default function AdvisorShareView({ token }: { token: string }) {
                       <ul className="space-y-2 text-[15px]">
                         {payload.progress_tree.skipped_with_warning.map((sk) => (
                           <li key={sk.key} className="text-ink">
-                            <strong>{sk.title}:</strong> "{sk.skipped_reason}"
+                            <strong>{sk.title}:</strong> &ldquo;{sk.skipped_reason}&rdquo;
                           </li>
                         ))}
                       </ul>
@@ -354,8 +354,8 @@ export default function AdvisorShareView({ token }: { token: string }) {
 
                 {/* 2. Árvore de progresso com feedback por etapa */}
                 <section className="rounded-[16px] border border-borda bg-superficie p-6 space-y-4">
-                  <div className="border-b border-borda pb-3">
-                    <h2 className="font-display text-2xl text-ink">
+                  <div className="border-b border-[var(--border-subtle)] pb-3">
+                    <h2 className="font-editorial font-semibold text-[22px] text-ink">
                       2. Árvore de progresso — feedback por etapa
                     </h2>
                     <p className="text-[14px] text-locked mt-0.5">
@@ -413,7 +413,7 @@ export default function AdvisorShareView({ token }: { token: string }) {
                                     <span className="text-[12px] font-bold uppercase tracking-wider text-purple block mb-0.5">
                                       Justificativa do orientando:
                                     </span>
-                                    <p className="text-ink">"{node.skipped_reason}"</p>
+                                    <p className="text-ink">&ldquo;{node.skipped_reason}&rdquo;</p>
                                   </div>
                                 )}
 
@@ -520,11 +520,19 @@ export default function AdvisorShareView({ token }: { token: string }) {
                             return (
                               <div
                                 key={idx}
+                                role="button"
+                                tabIndex={0}
                                 onClick={() =>
                                   setAnchorQuote(isAnchored ? null : para.slice(0, 240))
                                 }
-                                title="Clique para marcar este trecho em revisão"
-                                className="group cursor-pointer rounded-[8px] p-2 transition hover:bg-superficie"
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    setAnchorQuote(isAnchored ? null : para.slice(0, 240));
+                                  }
+                                }}
+                                title="Clique ou pressione Enter para marcar este trecho em revisão"
+                                className="group cursor-pointer rounded-[8px] p-2 transition hover:bg-superficie focus-visible:bg-superficie"
                               >
                                 <p className="font-serif-academic text-[19px] leading-[1.6] text-ink">
                                   {isAnchored ? (
@@ -533,7 +541,7 @@ export default function AdvisorShareView({ token }: { token: string }) {
                                     para
                                   )}
                                 </p>
-                                <span className="mt-1 inline-block text-[13px] font-bold text-purple opacity-0 group-hover:opacity-100">
+                                <span className="mt-1 inline-block text-[13px] font-bold text-purple opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100">
                                   {isAnchored
                                     ? "✓ Trecho marcado para pergunta"
                                     : "+ Grifar este trecho para comentar"}
@@ -606,7 +614,7 @@ export default function AdvisorShareView({ token }: { token: string }) {
                                 Trecho grifado:
                               </span>
                               <mark className="mark-orange font-serif-academic text-[15px]">
-                                "{parsed.anchor}"
+                                &ldquo;{parsed.anchor}&rdquo;
                               </mark>
                             </div>
                           )}
@@ -634,7 +642,7 @@ export default function AdvisorShareView({ token }: { token: string }) {
                           Trecho do manuscrito selecionado:
                         </span>
                         <mark className="mark-orange font-serif-academic text-[15px]">
-                          "{anchorQuote}"
+                          &ldquo;{anchorQuote}&rdquo;
                         </mark>
                       </div>
                       <button

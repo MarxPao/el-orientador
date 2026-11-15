@@ -34,6 +34,7 @@ export default function ReportView({ id }: { id: string }) {
   const [generating, setGenerating] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [sharePath, setSharePath] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -62,6 +63,9 @@ export default function ReportView({ id }: { id: string }) {
         if (cancelled) return;
         if (err instanceof ApiError && err.status === 401) return router.replace("/entrar");
         setError(err instanceof Error ? err.message : "Erro ao carregar relatório.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
 
     return () => {
@@ -129,7 +133,7 @@ export default function ReportView({ id }: { id: string }) {
             <span className="text-[13px] font-bold uppercase tracking-wider text-locked">
               Governança & Supervisão Acadêmica
             </span>
-            <h1 className="mt-1 font-display text-3xl sm:text-[36px] text-ink">
+            <h1 className="mt-1 font-editorial font-bold text-3xl sm:text-[34px] leading-tight tracking-tight text-ink">
               Relatório de progresso para orientação
             </h1>
             <p className="mt-1 text-[15px] text-locked">
@@ -217,7 +221,9 @@ export default function ReportView({ id }: { id: string }) {
         {error && <AlertBanner variant="error">{error}</AlertBanner>}
         {notice && <AlertBanner variant="notice">{notice}</AlertBanner>}
 
-        {!payload ? (
+        {loading ? (
+          <p className="py-8 text-[15px] text-locked">Carregando relatório de progresso…</p>
+        ) : error && !payload ? null : !payload ? (
           <div className="rounded-[16px] border border-borda bg-superficie p-8 text-[15px] text-locked space-y-4">
             <p>Nenhum relatório de progresso foi gerado para este projeto ainda.</p>
             <Button
@@ -234,8 +240,8 @@ export default function ReportView({ id }: { id: string }) {
             {/* Coluna Principal (7 colunas): Identificação + Progresso na Árvore */}
             <div className="lg:col-span-7 space-y-6">
               {/* Seção 1: Identificação */}
-              <section className="rounded-[16px] border border-borda bg-superficie p-6 space-y-4">
-                <h2 className="font-display text-2xl text-ink border-b border-borda pb-3">
+              <section className="sheet-elevated rounded-[16px] p-6 space-y-4 print:shadow-none">
+                <h2 className="font-editorial font-semibold text-[22px] text-ink border-b border-[var(--border-subtle)] pb-3">
                   1. Identificação do projeto e metas
                 </h2>
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 text-[15px]">
@@ -286,9 +292,9 @@ export default function ReportView({ id }: { id: string }) {
               </section>
 
               {/* Seção 2: Progresso na Árvore Metodológica */}
-              <section className="rounded-[16px] border border-borda bg-superficie p-6 space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-borda pb-3">
-                  <h2 className="font-display text-2xl text-ink">
+              <section className="sheet-elevated rounded-[16px] p-6 space-y-5 print:shadow-none">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
+                  <h2 className="font-editorial font-semibold text-[22px] text-ink">
                     2. Progresso na árvore metodológica
                   </h2>
                   <div className="flex flex-wrap gap-2">
@@ -370,33 +376,33 @@ export default function ReportView({ id }: { id: string }) {
             {/* Coluna Direita (5 colunas): Mapa de Conhecimento + Auditoria de IA */}
             <div className="lg:col-span-5 space-y-6">
               {/* Seção 3: Mapa de Conhecimento, Evidências e Lacunas */}
-              <section className="rounded-[16px] border border-borda bg-superficie p-6 space-y-5">
-                <h2 className="font-display text-2xl text-ink border-b border-borda pb-3">
+              <section className="sheet-elevated rounded-[16px] p-6 space-y-5 print:shadow-none">
+                <h2 className="font-editorial font-semibold text-[22px] text-ink border-b border-[var(--border-subtle)] pb-3">
                   3. Mapa, evidências e lacunas
                 </h2>
 
                 <div className="grid grid-cols-3 gap-3 text-center">
-                  <div className="rounded-[12px] border border-borda p-3.5 bg-paper">
-                    <div className="font-display text-2xl text-ink">
+                  <div className="panel-recessed rounded-[12px] p-3.5">
+                    <div className="font-editorial font-bold text-2xl tabular-nums text-ink">
                       {payload.knowledge_map.documents_count}
                     </div>
-                    <div className="mt-1 text-[13px] font-bold uppercase text-locked">
+                    <div className="mt-1 text-[12px] font-bold uppercase text-locked">
                       Artigos
                     </div>
                   </div>
-                  <div className="rounded-[12px] border border-borda p-3.5 bg-paper">
-                    <div className="font-display text-2xl text-ink">
+                  <div className="panel-recessed rounded-[12px] p-3.5">
+                    <div className="font-editorial font-bold text-2xl tabular-nums text-ink">
                       {payload.knowledge_map.verified_claims_count}
                     </div>
-                    <div className="mt-1 text-[13px] font-bold uppercase text-locked">
+                    <div className="mt-1 text-[12px] font-bold uppercase text-locked">
                       Citações
                     </div>
                   </div>
-                  <div className="rounded-[12px] border border-borda p-3.5 bg-paper">
-                    <div className="font-display text-2xl text-ink">
+                  <div className="panel-recessed rounded-[12px] p-3.5">
+                    <div className="font-editorial font-bold text-2xl tabular-nums text-ink">
                       {payload.knowledge_map.confirmed_relations_count}
                     </div>
-                    <div className="mt-1 text-[13px] font-bold uppercase text-locked">
+                    <div className="mt-1 text-[12px] font-bold uppercase text-locked">
                       Relações
                     </div>
                   </div>
@@ -466,14 +472,12 @@ export default function ReportView({ id }: { id: string }) {
               </section>
 
               {/* Seção 4: Auditoria de Governança e Uso de IA */}
-              <section className="rounded-[16px] border border-borda bg-superficie p-6 space-y-4">
-                <h2 className="font-display text-2xl text-ink border-b border-borda pb-3">
+              <section className="sheet-elevated rounded-[16px] p-6 space-y-4 print:shadow-none">
+                <h2 className="font-editorial font-semibold text-[22px] text-ink border-b border-[var(--border-subtle)] pb-3">
                   4. Prisma de Autoria e Auditoria de uso de IA
                 </h2>
 
-                {payload.manuscript.authorship_prism && (
-                  <AuthorshipPrismBar prism={payload.manuscript.authorship_prism} />
-                )}
+                <AuthorshipPrismBar prism={payload.manuscript.authorship_prism ?? null} />
 
                 <p className="text-[15px] text-ink leading-relaxed">
                   Nenhuma afirmação entra sem citação literal verificada por código contra o PDF original, e todo auxílio textual da IA é rastreado no Prisma de Autoria.

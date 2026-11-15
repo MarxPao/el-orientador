@@ -1,4 +1,6 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const API_URL =
+  process.env.NEXT_PUBLIC_API_URL ??
+  (typeof window !== "undefined" ? "/api" : "http://127.0.0.1:8000");
 const TOKEN_KEY = "orientador_token";
 
 export type Project = {
@@ -20,9 +22,43 @@ export const WORK_LABELS: Record<string, string> = {
   artigo: "Artigo",
 };
 
-export const getToken = () => (typeof window === "undefined" ? null : window.localStorage.getItem(TOKEN_KEY));
-export const setToken = (t: string) => window.localStorage.setItem(TOKEN_KEY, t);
-export const clearToken = () => window.localStorage.removeItem(TOKEN_KEY);
+function readCookieToken(): string | null {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie.match(/(?:^|;\s*)orientador_token=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+export const getToken = (): string | null => {
+  if (typeof window === "undefined") return null;
+  const local = window.localStorage.getItem(TOKEN_KEY);
+  if (local) return local;
+  const session = window.sessionStorage.getItem(TOKEN_KEY);
+  if (session) {
+    window.localStorage.setItem(TOKEN_KEY, session);
+    return session;
+  }
+  const cookie = readCookieToken();
+  if (cookie) {
+    window.localStorage.setItem(TOKEN_KEY, cookie);
+    window.sessionStorage.setItem(TOKEN_KEY, cookie);
+    return cookie;
+  }
+  return null;
+};
+
+export const setToken = (t: string) => {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(TOKEN_KEY, t);
+  window.sessionStorage.setItem(TOKEN_KEY, t);
+  document.cookie = `${TOKEN_KEY}=${encodeURIComponent(t)}; path=/; max-age=43200; SameSite=Lax`;
+};
+
+export const clearToken = () => {
+  if (typeof window === "undefined") return;
+  window.localStorage.removeItem(TOKEN_KEY);
+  window.sessionStorage.removeItem(TOKEN_KEY);
+  document.cookie = `${TOKEN_KEY}=; path=/; max-age=0; SameSite=Lax`;
+};
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -44,8 +80,10 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   try {
     res = await fetch(`${API_URL}${path}`, {
       method: init.method ?? "GET",
+      credentials: "include",
       headers: {
         "Content-Type": "application/json",
+        ...(path.startsWith("/auth/") ? { "X-Auth-Cookie": "1" } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
@@ -54,7 +92,9 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     throw new ApiError(0, "Não foi possível conectar ao servidor.");
   }
   const body = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(res.status, messageFrom(body));
+  if (!res.ok) {
+    throw new ApiError(res.status, messageFrom(body));
+  }
   return body as T;
 }
 
@@ -112,6 +152,7 @@ export async function openPdfAtPage(projectId: string, documentId: string, page:
   try {
     const token = getToken();
     const res = await fetch(`${API_URL}/projects/${projectId}/documents/${documentId}/file`, {
+      credentials: "include",
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) throw new ApiError(res.status, "Não foi possível abrir o PDF.");
@@ -127,6 +168,7 @@ export async function openPdfAtPage(projectId: string, documentId: string, page:
 export async function fetchPdfBlobUrl(projectId: string, documentId: string, page: number): Promise<string> {
   const token = getToken();
   const res = await fetch(`${API_URL}/projects/${projectId}/documents/${documentId}/file`, {
+    credentials: "include",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!res.ok) throw new ApiError(res.status, "Não foi possível carregar o PDF.");
@@ -145,11 +187,17 @@ export async function uploadDocumentPdf(
   if (title && title.trim()) {
     fd.append("title", title.trim());
   }
-  const res = await fetch(`${API_URL}/projects/${projectId}/documents/upload`, {
-    method: "POST",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    body: fd,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/projects/${projectId}/documents/upload`, {
+      method: "POST",
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: fd,
+    });
+  } catch {
+    throw new ApiError(0, "Não foi possível conectar ao servidor para enviar o PDF.");
+  }
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     throw new ApiError(res.status, data?.detail ?? "Não foi possível enviar o PDF.");
@@ -367,6 +415,7 @@ export async function downloadDocx(
   const token = getToken();
   const qs = omitDeclaration ? "?omit_declaration=true" : "";
   const res = await fetch(`${API_URL}/projects/${projectId}/export/docx${qs}`, {
+    credentials: "include",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!res.ok) throw new ApiError(res.status, "Erro ao exportar documento Word.");
@@ -392,6 +441,7 @@ export async function downloadLatexPackage(
   if (options?.includeAiDeclaration === false) params.set("include_ai_declaration", "false");
   const qs = params.toString() ? `?${params.toString()}` : "";
   const res = await fetch(`${API_URL}/projects/${projectId}/export/latex${qs}`, {
+    credentials: "include",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!res.ok) throw new ApiError(res.status, "Erro ao exportar pacote LaTeX para Overleaf.");
@@ -684,6 +734,7 @@ export async function downloadBibliography(
 ): Promise<void> {
   const token = getToken();
   const res = await fetch(`${API_URL}/projects/${projectId}/export/bibliography?format=${format}`, {
+    credentials: "include",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!res.ok) throw new ApiError(res.status, "Erro ao exportar bibliografia.");
@@ -1251,6 +1302,7 @@ export async function downloadCohortExport(
 ): Promise<void> {
   const token = getToken();
   const res = await fetch(`${API_URL}/advisor/cohort-export?format=${format}`, {
+    credentials: "include",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!res.ok) throw new ApiError(res.status, "Erro ao exportar ata de acompanhamento.");

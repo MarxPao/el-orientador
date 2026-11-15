@@ -5,10 +5,13 @@ import "@xyflow/react/dist/style.css";
 import {
   Background,
   Controls,
+  Handle,
   MarkerType,
+  Position,
   ReactFlow,
   type Edge,
   type Node,
+  type NodeProps,
 } from "@xyflow/react";
 import { useRouter } from "next/navigation";
 import React, { useEffect, useMemo, useState } from "react";
@@ -16,12 +19,20 @@ import {
   ApiError,
   api,
   getToken,
-  NODE_STATUS_LABELS,
   ProgressNode,
   TreeData,
 } from "@/lib/api";
 import { AppHeader } from "@/components/app-header";
-import { AlertBanner, Button, StatusBadge } from "@/components/ui";
+import {
+  AlertBanner,
+  ArrowRightIcon,
+  Button,
+  CheckIcon,
+  GapIcon,
+  LockIcon,
+  SkipIcon,
+  StatusBadge,
+} from "@/components/ui";
 import { GateDialog } from "./gate-dialog";
 import { SchedulePanel } from "./schedule-panel";
 
@@ -35,36 +46,63 @@ const STATUS_CARD_STYLE: Record<NodeStatus, string> = {
   needs_review: "border-2 border-dotted border-purple bg-superficie text-ink",
 };
 
-const GRAPH_NODE_STYLE: Record<
-  NodeStatus,
-  { background: string; border: string; color: string }
-> = {
-  done: {
-    background: "#FFFFFF",
-    border: "2px solid #5F6E2F",
-    color: "#241E1A",
-  },
-  available: {
-    background: "#E8761E",
-    border: "2px solid #241E1A",
-    color: "#241E1A",
-  },
-  skipped: {
-    background: "#EDE7F3",
-    border: "2px solid #4B2A7B",
-    color: "#241E1A",
-  },
-  needs_review: {
-    background: "#FFFFFF",
-    border: "2px dotted #4B2A7B",
-    color: "#241E1A",
-  },
-  locked: {
-    background: "#F6EEDC",
-    border: "1.5px dashed #6F665D",
-    color: "#6F665D",
-  },
+type FlowNodeData = {
+  title: string;
+  status: NodeStatus;
+  typicalTime: string;
+  queued: boolean;
+  isSelected: boolean;
 };
+
+function TreeNodeIcon({ status }: { status: NodeStatus }) {
+  if (status === "done") return <CheckIcon className="h-3.5 w-3.5 text-done shrink-0" />;
+  if (status === "available") return <ArrowRightIcon className="h-3.5 w-3.5 text-ink shrink-0" />;
+  if (status === "skipped") return <SkipIcon className="h-3.5 w-3.5 text-purple shrink-0" />;
+  if (status === "needs_review") return <GapIcon className="h-3.5 w-3.5 text-purple shrink-0" />;
+  return <LockIcon className="h-3.5 w-3.5 text-locked shrink-0" />;
+}
+
+function TreeFlowNode({ data }: NodeProps<Node<FlowNodeData>>) {
+  const { title, status, typicalTime, queued, isSelected } = data;
+
+  const surfaceCls =
+    status === "available"
+      ? "bg-orange border-2 border-ink text-ink"
+      : status === "done"
+      ? "bg-superficie border-2 border-done text-ink"
+      : status === "skipped"
+      ? "bg-skipped-bg border-2 border-purple/70 text-ink"
+      : status === "needs_review"
+      ? "bg-superficie border-2 border-dotted border-purple text-ink"
+      : "bg-paper border border-dashed border-locked text-locked";
+
+  return (
+    <div
+      className={`w-[220px] rounded-[12px] px-3.5 py-2.5 text-left transition-[box-shadow,border-color] duration-150 ${surfaceCls} ${
+        isSelected ? "ring-2 ring-purple ring-offset-2 ring-offset-superficie shadow-[var(--shadow-sheet)]" : ""
+      }`}
+    >
+      <Handle type="target" position={Position.Left} className="!h-2 !w-2 !border-0 !bg-locked/60" />
+      <div className="flex items-start gap-2">
+        <span className="mt-0.5">
+          <TreeNodeIcon status={status} />
+        </span>
+        <span className="text-[14px] font-semibold leading-snug">{title}</span>
+      </div>
+      <div className="mt-1.5 flex items-center justify-between gap-2 pl-5 text-[12px] tabular-nums opacity-85">
+        <span>{typicalTime}</span>
+        {queued && (
+          <span className="rounded bg-ink/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
+            Na fila
+          </span>
+        )}
+      </div>
+      <Handle type="source" position={Position.Right} className="!h-2 !w-2 !border-0 !bg-locked/60" />
+    </div>
+  );
+}
+
+const NODE_TYPES = { treeNode: TreeFlowNode };
 
 export default function TreeView({ id }: { id: string }) {
   const router = useRouter();
@@ -74,7 +112,10 @@ export default function TreeView({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [gateNode, setGateNode] = useState<ProgressNode | null>(null);
+  const [gateModal, setGateModal] = useState<{
+    node: ProgressNode;
+    initialShowSkip?: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (!getToken()) {
@@ -86,21 +127,24 @@ export default function TreeView({ id }: { id: string }) {
       .then((d) => {
         if (!cancelled) {
           setTree(d);
-          if (!selectedKey && d.nodes.length > 0) {
-            const firstAvail = d.nodes.find((n) => n.status === "available");
-            setSelectedKey(firstAvail ? firstAvail.key : d.nodes[0].key);
+          if (d.nodes.length > 0) {
+            setSelectedKey((prev) => {
+              if (prev && d.nodes.some((n) => n.key === prev)) return prev;
+              const firstAvail = d.nodes.find((n) => n.status === "available");
+              return firstAvail ? firstAvail.key : d.nodes[0].key;
+            });
           }
         }
       })
       .catch((err) => {
         if (cancelled) return;
         if (err instanceof ApiError && err.status === 401) return router.replace("/entrar");
-        setError(err instanceof Error ? err.message : "Algo deu errado.");
+        setError(err instanceof Error ? err.message : "Não foi possível carregar a árvore de progresso.");
       });
     return () => {
       cancelled = true;
     };
-  }, [id, reloadKey, router, selectedKey]);
+  }, [id, reloadKey, router]);
 
   const nodeMap = useMemo(() => new Map((tree?.nodes ?? []).map((n) => [n.key, n])), [tree]);
 
@@ -123,50 +167,27 @@ export default function TreeView({ id }: { id: string }) {
 
   const queuedNodes = useMemo(() => (tree?.nodes ?? []).filter((n) => n.queued), [tree]);
 
-  // Build ReactFlow Tech-Tree Graph (nodes positioned by phase column and vertical rank, connected by prerequisites)
   const { flowNodes, flowEdges } = useMemo(() => {
     if (!tree) return { flowNodes: [] as Node[], flowEdges: [] as Edge[] };
 
     const phaseOrderMap = new Map(tree.phases.map((p, idx) => [p.key, idx]));
     const phaseCounters = new Map<string, number>();
 
-    const fNodes: Node[] = tree.nodes.map((n) => {
+    const fNodes: Node<FlowNodeData>[] = tree.nodes.map((n) => {
       const colIdx = phaseOrderMap.get(n.phase) ?? 0;
       const rowIdx = phaseCounters.get(n.phase) ?? 0;
       phaseCounters.set(n.phase, rowIdx + 1);
 
-      const isSelected = selectedKey === n.key;
-      const palette = GRAPH_NODE_STYLE[n.status];
-      const statusSymbol =
-        n.status === "done"
-          ? "✓"
-          : n.status === "available"
-          ? "●"
-          : n.status === "skipped"
-          ? "↷"
-          : n.status === "needs_review"
-          ? "!"
-          : "🔒";
-
       return {
         id: n.key,
-        position: { x: colIdx * 260, y: rowIdx * 105 },
+        type: "treeNode",
+        position: { x: colIdx * 265, y: rowIdx * 112 },
         data: {
-          label: `${statusSymbol} ${n.title}`, // status is in the symbol and colour; the time is in the card below
-        },
-        style: {
-          background: palette.background,
-          border: isSelected ? "3px solid #4B2A7B" : palette.border,
-          boxShadow: isSelected ? "0 0 0 3px rgba(75, 42, 123, 0.22)" : "none",
-          color: palette.color,
-          borderRadius: 12,
-          padding: "10px 12px",
-          fontSize: 16,
-          fontWeight: isSelected || n.status === "available" ? 700 : 600,
-          width: 215,
-          cursor: "pointer",
-          textAlign: "left" as const,
-          lineHeight: 1.35,
+          title: n.title,
+          status: n.status,
+          typicalTime: n.typical_time,
+          queued: n.queued,
+          isSelected: selectedKey === n.key,
         },
       };
     });
@@ -178,10 +199,10 @@ export default function TreeView({ id }: { id: string }) {
         const isSourceDone = sourceNode?.status === "done";
         const isSourceSkipped = sourceNode?.status === "skipped";
         const strokeColor = isSourceDone
-          ? "#5F6E2F"
+          ? "var(--done)"
           : isSourceSkipped
-          ? "#4B2A7B"
-          : "#6F665D";
+          ? "var(--purple)"
+          : "var(--locked)";
         const dash = isSourceDone ? undefined : isSourceSkipped ? "6 4" : "4 4";
 
         fEdges.push({
@@ -191,7 +212,7 @@ export default function TreeView({ id }: { id: string }) {
           markerEnd: { type: MarkerType.ArrowClosed, color: strokeColor },
           style: {
             stroke: strokeColor,
-            strokeWidth: isSourceDone ? 2.5 : 1.75,
+            strokeWidth: isSourceDone ? 2.25 : 1.5,
             strokeDasharray: dash,
           },
         });
@@ -212,10 +233,8 @@ export default function TreeView({ id }: { id: string }) {
         method: "PATCH",
         body: payload,
       });
-      if (payload.status === "done") {
-        setNotice(`Etapa "${nodeMap.get(nodeKey)?.title}" marcada como concluída.`);
-      } else if (payload.status === "skipped") {
-        setNotice(`Etapa "${nodeMap.get(nodeKey)?.title}" pulada com aviso registrado.`);
+      if (payload.status === "available") {
+        setNotice(`Etapa "${nodeMap.get(nodeKey)?.title}" reaberta para revisão.`);
       }
       setReloadKey((k) => k + 1);
     } catch (err) {
@@ -229,18 +248,19 @@ export default function TreeView({ id }: { id: string }) {
     <div className="min-h-screen flex flex-col bg-paper text-ink">
       <AppHeader projectId={id} />
 
-      <main className="mx-auto w-full max-w-[1440px] flex-1 px-6 py-8 sm:px-10 space-y-6">
+      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 sm:px-8 sm:py-8 lg:px-10 space-y-5">
         {/* Cabeçalho da página */}
-        <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-borda pb-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
           <div>
-            <h1 className="font-display text-3xl sm:text-[36px] text-ink">Árvore de progresso</h1>
+            <h1 className="font-editorial text-[30px] sm:text-[36px] text-ink leading-tight">
+              Árvore de progresso
+            </h1>
             <p className="mt-1 text-[15px] text-locked">
               {tree?.template_title ?? "Plano Acadêmico"}
             </p>
           </div>
 
-          {/* Contadores unificados de estado (Disponível usa o mesmo laranja dos cartões, texto tinta) */}
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 tabular-nums">
             <StatusBadge status="done" label={`${counts.done} Concluído(s)`} />
             <StatusBadge status="available" label={`${counts.available} Disponível(is)`} />
             {counts.needsReview > 0 && (
@@ -255,13 +275,18 @@ export default function TreeView({ id }: { id: string }) {
 
         {/* Fila de pesquisa destacada */}
         {queuedNodes.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-borda bg-superficie px-4 py-2.5 text-[15px]">
-            <span className="font-bold text-ink">Fila de pesquisa atual:</span>
+          <div className="panel-recessed flex flex-wrap items-center gap-2 rounded-[10px] px-4 py-2.5 text-[14px]">
+            <span className="font-semibold text-ink">Na fila de pesquisa:</span>
             <div className="flex flex-wrap items-center gap-2">
               {queuedNodes.map((n) => (
-                <mark key={n.key} className="mark-orange font-medium">
+                <button
+                  type="button"
+                  key={n.key}
+                  onClick={() => setSelectedKey(n.key)}
+                  className="cursor-pointer rounded bg-orange px-2 py-0.5 font-medium text-ink transition-opacity hover:opacity-90"
+                >
                   {n.title}
-                </mark>
+                </button>
               ))}
             </div>
           </div>
@@ -270,7 +295,7 @@ export default function TreeView({ id }: { id: string }) {
         {error && <AlertBanner variant="error">{error}</AlertBanner>}
         {notice && <AlertBanner variant="notice">{notice}</AlertBanner>}
 
-        {/* Cronograma & Prazos */}
+        {/* Cronograma compacto em 1 linha */}
         <SchedulePanel
           projectId={id}
           reloadKey={reloadKey}
@@ -283,40 +308,45 @@ export default function TreeView({ id }: { id: string }) {
 
         {tree && (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-            {/* Coluna Esquerda (8 colunas): Grafo Tecnológico Interativo + Colunas de Fases */}
+            {/* Coluna Esquerda (8 colunas): Grafo + Fases */}
             <div className="lg:col-span-8 space-y-6">
-              {/* Grafo Tecnológico Interativo (React Flow) */}
+              {/* Grafo Tecnológico Interativo (desktop/tablet) */}
               <section
                 aria-label="Grafo da árvore tecnológica"
-                className="hidden overflow-hidden rounded-[16px] border border-borda bg-superficie md:block"
+                className="sheet-elevated hidden overflow-hidden rounded-[16px] md:block"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-borda bg-paper/50 px-5 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-surface-muted px-5 py-3">
                   <div>
-                    <h2 className="font-display text-lg text-ink">
-                      Grafo de dependências (Árvore tecnológica)
+                    <h2 className="font-editorial text-lg text-ink">
+                      Mapa de dependências
                     </h2>
                     <p className="text-[13px] text-locked">
-                      Clique em qualquer nó para inspecionar seus pré-requisitos e critérios de desbloqueio.
+                      Selecione uma etapa para ver critérios e responder ao orientador.
                     </p>
                   </div>
                   <div className="flex items-center gap-3 text-[13px] font-medium text-locked">
                     <span className="inline-flex items-center gap-1.5">
-                      <span className="inline-block h-2.5 w-5 rounded bg-done" /> Liberado
+                      <span className="inline-block h-2.5 w-4 rounded bg-done" /> Concluído
                     </span>
                     <span className="inline-flex items-center gap-1.5">
-                      <span className="inline-block h-2.5 w-5 rounded bg-orange" /> Etapa disponível
+                      <span className="inline-block h-2.5 w-4 rounded bg-orange" /> Disponível
                     </span>
                     <span className="inline-flex items-center gap-1.5">
-                      <span className="inline-block h-2.5 w-5 rounded border border-dashed border-locked" /> Bloqueado
+                      <span className="inline-block h-2.5 w-4 rounded border border-dashed border-locked" /> Bloqueado
                     </span>
                   </div>
                 </div>
-                <div className="h-[380px] w-full" role="region" aria-label="Grafo de dependências entre as etapas; use as colunas abaixo para o mesmo conteúdo em lista">
+                <div
+                  className="h-[440px] w-full"
+                  role="region"
+                  aria-label="Grafo de dependências entre etapas; use a lista por fases abaixo para navegação linear"
+                >
                   <ReactFlow
                     nodes={flowNodes}
                     edges={flowEdges}
-                    defaultViewport={{ x: 16, y: 16, zoom: 0.8 }} // readable text, starting at the first phase: pan for the rest
-                    minZoom={0.3}
+                    nodeTypes={NODE_TYPES}
+                    defaultViewport={{ x: 20, y: 20, zoom: 0.82 }}
+                    minZoom={0.35}
                     nodesConnectable={false}
                     onNodeClick={(_, node) => setSelectedKey(node.id)}
                     proOptions={{ hideAttribution: true }}
@@ -327,23 +357,19 @@ export default function TreeView({ id }: { id: string }) {
                 </div>
               </section>
 
-              {/* Colunas de Fases detalhadas */}
-              <section
-                aria-label="Fases do trabalho"
-                className="flex gap-4 overflow-x-auto pb-4"
-              >
+              {/* Mobile (< 768px): Lista vertical por fase sem scroll horizontal */}
+              <section aria-label="Etapas do trabalho por fase (mobile)" className="space-y-4 md:hidden">
                 {tree.phases.map((phase) => {
                   const phaseNodes = tree.nodes.filter((n) => n.phase === phase.key);
                   return (
                     <div
                       key={phase.key}
-                      className="w-[260px] shrink-0 rounded-[14px] border border-borda bg-superficie/60 p-4 space-y-3"
+                      className="panel-recessed rounded-[14px] p-4 space-y-2.5"
                     >
-                      <h2 className="border-b border-borda pb-2.5 font-display text-lg text-ink">
+                      <h2 className="font-editorial text-lg text-ink border-b border-[var(--border-subtle)] pb-2">
                         {phase.label}
                       </h2>
-
-                      <div className="space-y-3">
+                      <div className="space-y-2.5">
                         {phaseNodes.map((node) => {
                           const isSelected = selectedKey === node.key;
                           return (
@@ -351,28 +377,77 @@ export default function TreeView({ id }: { id: string }) {
                               type="button"
                               key={node.key}
                               onClick={() => setSelectedKey(node.key)}
-                              className={`w-full text-left cursor-pointer rounded-[12px] p-3.5 transition ${
+                              className={`w-full min-h-[48px] text-left cursor-pointer rounded-[12px] p-3.5 transition-[box-shadow,border-color] duration-150 ${
                                 STATUS_CARD_STYLE[node.status]
                               } ${isSelected ? "ring-2 ring-purple ring-offset-2 ring-offset-paper" : ""}`}
                             >
                               <div className="flex items-start justify-between gap-2">
-                                <h3 className="text-[15px] font-bold leading-snug text-ink">
+                                <span className="text-[15px] font-semibold leading-snug text-ink">
                                   {node.title}
-                                </h3>
+                                </span>
+                                <StatusBadge status={node.status} className="shrink-0" />
                               </div>
+                              <div className="mt-1.5 flex items-center justify-between text-[13px] text-locked tabular-nums">
+                                <span>{node.typical_time}</span>
+                                {node.queued && (
+                                  <mark className="mark-orange text-[11px] font-bold uppercase">
+                                    Na fila
+                                  </mark>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </section>
+
+              {/* Desktop: Colunas de fases em grid responsivo (sem overflow lateral forçado em telas médias) */}
+              <section
+                aria-label="Fases do trabalho"
+                className="hidden md:grid md:grid-cols-2 xl:grid-cols-3 gap-4"
+              >
+                {tree.phases.map((phase) => {
+                  const phaseNodes = tree.nodes.filter((n) => n.phase === phase.key);
+                  return (
+                    <div
+                      key={phase.key}
+                      className="panel-recessed rounded-[14px] p-4 space-y-3"
+                    >
+                      <h2 className="border-b border-[var(--border-subtle)] pb-2 font-editorial text-lg text-ink">
+                        {phase.label}
+                      </h2>
+
+                      <div className="space-y-2.5">
+                        {phaseNodes.map((node) => {
+                          const isSelected = selectedKey === node.key;
+                          return (
+                            <button
+                              type="button"
+                              key={node.key}
+                              onClick={() => setSelectedKey(node.key)}
+                              className={`w-full text-left cursor-pointer rounded-[12px] p-3.5 transition-[box-shadow,border-color] duration-150 ${
+                                STATUS_CARD_STYLE[node.status]
+                              } ${isSelected ? "ring-2 ring-purple ring-offset-2 ring-offset-paper" : ""}`}
+                            >
+                              <h3 className="text-[15px] font-semibold leading-snug text-ink">
+                                {node.title}
+                              </h3>
 
                               <div className="mt-2">
                                 <StatusBadge status={node.status} />
                               </div>
 
-                              <p className="mt-2.5 line-clamp-2 text-[14px] leading-snug text-locked">
+                              <p className="mt-2 line-clamp-2 text-[14px] leading-snug text-locked">
                                 {node.description}
                               </p>
 
-                              <div className="mt-3 flex items-center justify-between text-[13px] text-locked">
+                              <div className="mt-2.5 flex items-center justify-between text-[13px] text-locked tabular-nums">
                                 <span>{node.typical_time}</span>
                                 {node.queued && (
-                                  <mark className="mark-orange text-[12px] font-bold uppercase">
+                                  <mark className="mark-orange text-[11px] font-bold uppercase">
                                     Na fila
                                   </mark>
                                 )}
@@ -390,18 +465,18 @@ export default function TreeView({ id }: { id: string }) {
             {/* Painel Lateral de Detalhes da Etapa (4 colunas no desktop) */}
             <aside
               aria-label="Painel de detalhes do nó"
-              className="rounded-[16px] border border-borda bg-superficie p-6 lg:col-span-4 space-y-5"
+              className="sheet-elevated rounded-[16px] p-5 sm:p-6 lg:col-span-4 lg:sticky lg:top-[84px] space-y-5"
             >
               {selectedNode ? (
                 <div className="space-y-5">
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[13px] font-bold uppercase tracking-wider text-locked">
+                      <span className="text-[12px] font-bold uppercase tracking-wider text-locked">
                         {tree.phases.find((p) => p.key === selectedNode.phase)?.label}
                       </span>
                       <StatusBadge status={selectedNode.status} />
                     </div>
-                    <h2 className="mt-2 font-display text-2xl leading-snug text-ink">
+                    <h2 className="mt-2 font-editorial text-2xl leading-snug text-ink">
                       {selectedNode.title}
                     </h2>
                     <p className="mt-2 text-[15px] leading-relaxed text-ink">
@@ -410,16 +485,16 @@ export default function TreeView({ id }: { id: string }) {
                   </div>
 
                   {/* Pré-requisitos */}
-                  <div className="border-t border-borda pt-4">
-                    <h3 className="text-[13px] font-bold uppercase tracking-wider text-locked">
+                  <div className="border-t border-[var(--border-subtle)] pt-4">
+                    <h3 className="text-[12px] font-bold uppercase tracking-wider text-locked">
                       Requisitos
                     </h3>
                     {selectedNode.prerequisites.length === 0 ? (
-                      <p className="mt-1.5 text-[15px] text-locked">
+                      <p className="mt-1.5 text-[14px] text-locked">
                         Nenhum pré-requisito (etapa inicial).
                       </p>
                     ) : (
-                      <ul className="mt-2 space-y-2 text-[15px]">
+                      <ul className="mt-2 space-y-2 text-[14px]">
                         {selectedNode.prerequisites.map((reqKey) => {
                           const reqNode = nodeMap.get(reqKey);
                           return (
@@ -437,14 +512,14 @@ export default function TreeView({ id }: { id: string }) {
                   </div>
 
                   {/* Tempo estimado e o que libera */}
-                  <div className="border-t border-borda pt-4 text-[15px] space-y-2">
+                  <div className="border-t border-[var(--border-subtle)] pt-4 text-[14px] space-y-1.5 tabular-nums">
                     <div>
-                      <span className="font-bold text-ink">Tempo típico estimado: </span>
+                      <span className="font-semibold text-ink">Tempo estimado: </span>
                       <span className="text-locked">{selectedNode.typical_time}</span>
                     </div>
                     {selectedNode.unlocks.length > 0 && (
                       <div>
-                        <span className="font-bold text-ink">O que libera: </span>
+                        <span className="font-semibold text-ink">Libera: </span>
                         <span className="text-locked">
                           {selectedNode.unlocks
                             .map((k) => nodeMap.get(k)?.title ?? k)
@@ -455,9 +530,9 @@ export default function TreeView({ id }: { id: string }) {
                   </div>
 
                   {/* Critério de Desbloqueio */}
-                  <div className="rounded-[12px] border border-borda bg-paper p-4 text-[15px]">
-                    <h3 className="text-[13px] font-bold uppercase tracking-wider text-purple">
-                      Critério de Desbloqueio
+                  <div className="panel-recessed rounded-[12px] p-4 text-[15px]">
+                    <h3 className="text-[12px] font-bold uppercase tracking-wider text-purple">
+                      Critério de desbloqueio
                     </h3>
                     <p className="mt-1.5 font-serif-academic text-[16px] italic leading-relaxed text-ink">
                       {selectedNode.gate_criteria}
@@ -465,7 +540,7 @@ export default function TreeView({ id }: { id: string }) {
                   </div>
 
                   {/* Ações */}
-                  <div className="border-t border-borda pt-4 space-y-3">
+                  <div className="border-t border-[var(--border-subtle)] pt-4 space-y-3">
                     <label className="flex min-h-[44px] items-center gap-2.5 text-[15px] font-medium text-ink cursor-pointer">
                       <input
                         type="checkbox"
@@ -480,55 +555,30 @@ export default function TreeView({ id }: { id: string }) {
                     </label>
 
                     <div className="flex flex-col gap-2.5 pt-1">
-                      {selectedNode.status === "available" && (
+                      {(selectedNode.status === "available" ||
+                        selectedNode.status === "needs_review") && (
                         <>
                           <Button
                             type="button"
                             variant="primary"
                             disabled={busy}
-                            onClick={() => setGateNode(selectedNode)}
+                            onClick={() => setGateModal({ node: selectedNode, initialShowSkip: false })}
                             className="w-full"
                           >
                             Responder ao orientador
                           </Button>
 
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            disabled={busy}
-                            onClick={() => void updateNode(selectedNode.key, { status: "done" })}
-                            className="w-full"
-                          >
-                            {busy ? "Gravando…" : "Concluir sem perguntas"}
-                          </Button>
-
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            disabled={busy}
-                            onClick={() =>
-                              void updateNode(selectedNode.key, {
-                                status: "skipped",
-                                skipped_reason: "Pulado pelo usuário com aviso consciente",
-                              })
-                            }
-                            className="w-full"
-                          >
-                            Pular etapa (com justificativa)
-                          </Button>
+                          {selectedNode.status === "available" && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setGateModal({ node: selectedNode, initialShowSkip: true })}
+                              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-[10px] text-[14px] font-medium text-purple hover:bg-purple/8 underline underline-offset-4 transition-[background-color] duration-150 cursor-pointer disabled:opacity-50"
+                            >
+                              Pular etapa com justificativa
+                            </button>
+                          )}
                         </>
-                      )}
-
-                      {selectedNode.status === "needs_review" && (
-                        <Button
-                          type="button"
-                          variant="primary"
-                          disabled={busy}
-                          onClick={() => setGateNode(selectedNode)}
-                          className="w-full"
-                        >
-                          Responder ao orientador
-                        </Button>
                       )}
 
                       {selectedNode.status === "done" && (
@@ -572,14 +622,15 @@ export default function TreeView({ id }: { id: string }) {
           </div>
         )}
 
-        {gateNode && (
+        {gateModal && (
           <GateDialog
             projectId={id}
-            node={gateNode}
-            onClose={() => setGateNode(null)}
+            node={gateModal.node}
+            initialShowSkip={gateModal.initialShowSkip}
+            onClose={() => setGateModal(null)}
             onComplete={() => {
               setReloadKey((k) => k + 1);
-              setGateNode(null);
+              setGateModal(null);
             }}
           />
         )}

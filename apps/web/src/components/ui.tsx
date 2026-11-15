@@ -95,6 +95,60 @@ export function GapIcon({ className = "h-4 w-4 shrink-0" }: { className?: string
   );
 }
 
+export function CloseIcon({ className = "h-5 w-5 shrink-0" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <line x1="18" y1="6" x2="6" y2="18" />
+      <line x1="6" y1="6" x2="18" y2="18" />
+    </svg>
+  );
+}
+
+export function SkipIcon({ className = "h-4 w-4 shrink-0" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <polyline points="15 14 20 9 15 4" />
+      <path d="M4 20v-7a4 4 0 0 1 4-4h12" />
+    </svg>
+  );
+}
+
+export function ClockIcon({ className = "h-4 w-4 shrink-0" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <circle cx="12" cy="12" r="9" />
+      <polyline points="12 7 12 12 15 14" />
+    </svg>
+  );
+}
+
 /**
  * Alerta / Erro padronizado (Manual v2): nunca só cor, sem emoji e sem vermelho.
  * Usa ícone SVG (triângulo com "!") em roxo ou tinta acompanhado de texto claro.
@@ -112,7 +166,7 @@ export function AlertBanner({
     return (
       <div
         role="status"
-        className={`flex items-start gap-3 rounded-[10px] border border-done bg-superficie px-4 py-3 text-[15px] text-ink ${className}`}
+        className={`flex items-start gap-3 rounded-[10px] border border-done bg-superficie px-4 py-3 text-[15px] text-ink shadow-[0_1px_2px_rgba(36,30,26,0.04)] ${className}`}
       >
         <CheckIcon className="mt-0.5 h-5 w-5 shrink-0 text-done" />
         <div>{children}</div>
@@ -125,7 +179,7 @@ export function AlertBanner({
       role="alert"
       className={`flex items-start gap-3 rounded-[10px] border-2 ${
         variant === "gap" ? "border-dashed border-purple" : "border-purple"
-      } bg-superficie px-4 py-3 text-[15px] text-ink ${className}`}
+      } bg-superficie px-4 py-3 text-[15px] text-ink shadow-[0_1px_2px_rgba(36,30,26,0.04)] ${className}`}
     >
       <AlertIcon className="mt-0.5 h-5 w-5 shrink-0 text-purple" />
       <div className="leading-snug">{children}</div>
@@ -134,7 +188,7 @@ export function AlertBanner({
 }
 
 /**
- * Botão padronizado (Manual v2):
+ * Botão padronizado (Manual v2 + Design Eng):
  * - primary: roxo (#4B2A7B), texto papel (#F6EEDC), 52 px de altura, raio 10 px. UM por tela.
  * - secondary: contorno roxo, fundo superfície ou transparente, altura mínima 44 px, raio 10 px.
  */
@@ -147,11 +201,11 @@ export function Button({
   variant?: "primary" | "secondary";
 }) {
   const base =
-    "inline-flex items-center justify-center rounded-[10px] px-5 text-[15px] font-medium transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed";
+    "inline-flex items-center justify-center gap-2 rounded-[10px] px-5 text-[15px] font-medium cursor-pointer transition-[transform,background-color,border-color,opacity,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100";
   const styles =
     variant === "primary"
-      ? "h-[52px] bg-purple text-paper hover:opacity-95"
-      : "min-h-[44px] border-2 border-purple bg-superficie text-purple hover:bg-purple/5";
+      ? "h-[52px] bg-purple text-paper shadow-[0_1px_2px_rgba(36,30,26,0.12)] hover:bg-purple/92"
+      : "min-h-[44px] border border-purple/70 bg-superficie text-purple hover:bg-purple/5 hover:border-purple";
 
   return (
     <button className={`${base} ${styles} ${className}`} {...props}>
@@ -274,6 +328,7 @@ export function StatusBadge({
       <span
         className={`inline-flex items-center gap-1.5 rounded-[6px] bg-skipped-bg px-2.5 py-0.5 text-[13px] font-medium text-purple ${className}`}
       >
+        <SkipIcon className="h-3.5 w-3.5" />
         <span>{text}</span>
       </span>
     );
@@ -294,6 +349,7 @@ export function StatusBadge({
  * Prisma de Autoria: composição do texto segundo o REGISTRO de proveniência (o que a IA inseriu no editor,
  * o que foi colado e o que o autor declarou como seu). Não há nota estilométrica de "% IA".
  * Laranja só como preenchimento, nunca como cor de texto.
+ * Nunca exibe "100% autoral" quando o registro estiver ausente (prism === null) ou vazio (0 palavras).
  */
 const PRISM_SEGMENTS: {
   key: "human" | "declared_own" | "quoted" | "polished" | "ai_revised" | "ai_drafted" | "pasted";
@@ -312,10 +368,43 @@ const PRISM_SEGMENTS: {
 export function AuthorshipPrismBar({
   prism,
   title = "Prisma de autoria",
+  onRetry,
 }: {
-  prism: AuthorshipPrism;
+  prism: AuthorshipPrism | null;
   title?: string;
+  onRetry?: () => void;
 }) {
+  if (!prism) {
+    return (
+      <div
+        aria-label="Prisma de autoria indisponível"
+        className="rounded-[12px] border border-dashed border-purple/60 bg-surface-muted p-4 space-y-2"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[13px] font-bold uppercase tracking-wider text-locked">
+            {title}
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-dashed border-purple bg-superficie px-2.5 py-0.5 text-[13px] font-medium text-purple">
+            <AlertIcon className="h-3.5 w-3.5 shrink-0 text-purple" />
+            <span>Registro de autoria indisponível</span>
+          </span>
+        </div>
+        <p className="text-[13px] leading-snug text-locked">
+          Não foi possível carregar o registro de proveniência do servidor. Nenhum dado de autoria está sendo inferido.
+        </p>
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="inline-flex min-h-[44px] items-center text-[13px] font-medium text-purple underline cursor-pointer"
+          >
+            Tentar carregar registro novamente
+          </button>
+        )}
+      </div>
+    );
+  }
+
   const rec = prism as unknown as Record<string, number | undefined>;
   const segs = PRISM_SEGMENTS.map((s) => ({
     ...s,
@@ -323,6 +412,7 @@ export function AuthorshipPrismBar({
     words: rec[`${s.key}_words`] ?? 0,
   }));
   const visible = segs.filter((s) => s.pct > 0);
+  const isEmpty = prism.total_words === 0;
   const summary = segs
     .filter((s) => s.words > 0)
     .map((s) => `${s.pct}% ${s.label.toLowerCase()}`)
@@ -331,14 +421,18 @@ export function AuthorshipPrismBar({
   return (
     <div
       aria-label="Prisma de autoria"
-      className="rounded-[12px] border border-borda bg-superficie p-4 space-y-3"
+      className="rounded-[12px] border border-[var(--border-subtle)] bg-superficie p-4 space-y-3 shadow-[0_1px_2px_rgba(36,30,26,0.04)]"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[13px] font-bold uppercase tracking-wider text-locked">
+        <span className="text-[13px] font-bold uppercase tracking-wider text-locked tabular-nums">
           {title} ({prism.total_words} palavras)
         </span>
 
-        {prism.requires_disclosure ? (
+        {isEmpty ? (
+          <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-borda bg-paper px-2.5 py-0.5 text-[13px] font-medium text-locked">
+            <span>Sem texto registrado</span>
+          </span>
+        ) : prism.requires_disclosure ? (
           <span className="inline-flex items-center gap-1.5 rounded-[6px] bg-orange px-2.5 py-0.5 text-[13px] font-bold text-ink">
             <AlertIcon className="h-3.5 w-3.5 shrink-0 text-ink" />
             <span>Declaração de uso de IA ou de texto externo necessária</span>
@@ -353,16 +447,16 @@ export function AuthorshipPrismBar({
 
       <div
         role="img"
-        aria-label={summary || "100% autoral"}
-        className="flex h-4 w-full overflow-hidden rounded-full border border-borda bg-paper"
+        aria-label={isEmpty ? "Sem palavras registradas" : summary || "Registro sem trechos de IA"}
+        className="flex h-3 w-full overflow-hidden rounded-full border border-[var(--border-subtle)] bg-paper"
       >
-        {visible.length === 0 ? (
-          <div className="h-full w-full" style={{ background: "#5F6E2F" }} />
+        {isEmpty || visible.length === 0 ? (
+          <div className="h-full w-full bg-borda/60" />
         ) : (
           visible.map((s) => (
             <div
               key={s.key}
-              className="h-full transition-all duration-300"
+              className="h-full transition-[width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]"
               style={{ width: `${s.pct}%`, background: s.fill }}
               title={`${s.label}: ${s.pct}% (${s.words} pal.)`}
             />
@@ -370,21 +464,23 @@ export function AuthorshipPrismBar({
         )}
       </div>
 
-      <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] font-medium text-ink">
-        {segs
-          .filter((s) => s.key === "human" || s.words > 0)
-          .map((s) => (
-            <li key={s.key} className="inline-flex items-center gap-1.5">
-              <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: s.fill }} />
-              <span>
-                <strong>{s.pct}%</strong> {s.label} ({s.words} pal.)
-              </span>
-            </li>
-          ))}
-      </ul>
+      {!isEmpty && (
+        <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] font-medium text-ink tabular-nums">
+          {segs
+            .filter((s) => s.key === "human" || s.words > 0)
+            .map((s) => (
+              <li key={s.key} className="inline-flex items-center gap-1.5">
+                <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: s.fill }} />
+                <span>
+                  <strong>{s.pct}%</strong> {s.label} ({s.words} pal.)
+                </span>
+              </li>
+            ))}
+        </ul>
+      )}
 
       {prism.notes && prism.notes.length > 0 && (
-        <ul className="space-y-1 rounded-[8px] border border-borda bg-paper px-3 py-2 text-[13px] text-ink">
+        <ul className="space-y-1 rounded-[8px] border border-[var(--border-subtle)] bg-paper px-3 py-2 text-[13px] text-ink">
           {prism.notes.map((n, i) => (
             <li key={i}>{n}</li>
           ))}

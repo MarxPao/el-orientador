@@ -36,6 +36,7 @@ import {
   AuthorshipPrismBar,
   Button,
   CheckIcon,
+  CloseIcon,
   StudentCard,
 } from "@/components/ui";
 
@@ -115,17 +116,6 @@ const PROVENANCE_LABEL: Record<string, string> = {
 
 const MIN_PASTE_WORDS = 15;
 
-const DEFAULT_PRISM: AuthorshipPrism = {
-  total_words: 0,
-  human_words: 0,
-  polished_words: 0,
-  ai_drafted_words: 0,
-  human_pct: 100,
-  polished_pct: 0,
-  ai_drafted_pct: 0,
-  requires_disclosure: false,
-};
-
 /**
  * Mapa de tradução de acentuação na interface (mantém inalterados os valores de enum da API).
  */
@@ -157,12 +147,16 @@ export default function EditorView({ id }: { id: string }) {
   const [sections, setSections] = useState<Section[]>([]);
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
   const selectedSectionIdRef = useRef<string | null>(null);
-  selectedSectionIdRef.current = selectedSectionId;
+  useEffect(() => {
+    selectedSectionIdRef.current = selectedSectionId;
+  }, [selectedSectionId]);
   const [coherence, setCoherence] = useState<CoherenceWarning[]>([]);
   const [concepts, setConcepts] = useState<MapNode[]>([]);
   const [claims, setClaims] = useState<ProjectClaim[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "unsaved">("saved");
+  const loadedSectionIdRef = useRef<string | null>(null);
   const [activeTab, setActiveTab] = useState<"analysis" | "coherence" | "evidence" | "comments" | "versions">("analysis");
   const [analysisSubTab, setAnalysisSubTab] = useState<"dissect" | "compare" | "boxcar">("dissect");
   const [textAnalysis, setTextAnalysis] = useState<TextAnalysisWorkspace | null>(null);
@@ -187,13 +181,24 @@ export default function EditorView({ id }: { id: string }) {
   const [advisorEmail, setAdvisorEmail] = useState("");
   const [advisors, setAdvisors] = useState<AdvisorMember[]>([]);
   const [autonomyIntensity, setAutonomyIntensity] = useState<number>(0);
-  const [prism, setPrism] = useState<AuthorshipPrism>(DEFAULT_PRISM);
+  const [prism, setPrism] = useState<AuthorshipPrism | null>(null);
   const [sectionPrisms, setSectionPrisms] = useState<Record<string, AuthorshipPrism>>({});
   const [showLedger, setShowLedger] = useState<boolean>(false);
   const [declaringEvent, setDeclaringEvent] = useState<string | null>(null);
-  const [paraphrases, setParaphrases] = useState<ParaphraseSearchResponse | null>(null);
+  const [paraphraseState, setParaphraseState] = useState<{
+    sectionId: string;
+    data: ParaphraseSearchResponse;
+    dismissed: string[];
+  } | null>(null);
   const [searchingParaphrases, setSearchingParaphrases] = useState(false);
-  const [dismissedParaphrases, setDismissedParaphrases] = useState<string[]>([]);
+  const paraphrases =
+    paraphraseState && paraphraseState.sectionId === selectedSectionId
+      ? paraphraseState.data
+      : null;
+  const dismissedParaphrases =
+    paraphraseState && paraphraseState.sectionId === selectedSectionId
+      ? paraphraseState.dismissed
+      : [];
   const [aiInstruction, setAiInstruction] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -279,16 +284,36 @@ export default function EditorView({ id }: { id: string }) {
     },
     onUpdate: ({ editor: ed }) => {
       setSaveStatus("unsaved");
+      const sid = selectedSectionIdRef.current;
+      const jsonContent = ed.getJSON();
+      if (sid && typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(
+            `orientador_draft_${id}_${sid}`,
+            JSON.stringify({ content: jsonContent, updatedAt: Date.now() })
+          );
+        } catch {
+          // quota exceeded or storage disabled
+        }
+      }
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
       saveTimeoutRef.current = setTimeout(() => {
-        if (!selectedSectionId) return;
-        const jsonContent = ed.getJSON();
+        const currentSid = selectedSectionIdRef.current;
+        if (!currentSid) return;
+        const latestJson = ed.getJSON();
         setSaveStatus("saving");
-        api<Section>(`/projects/${id}/sections/${selectedSectionId}`, {
+        api<Section>(`/projects/${id}/sections/${currentSid}`, {
           method: "PATCH",
-          body: { content: jsonContent },
+          body: { content: latestJson },
         })
           .then((updated) => {
+            if (typeof window !== "undefined") {
+              try {
+                window.localStorage.removeItem(`orientador_draft_${id}_${currentSid}`);
+              } catch {
+                // ignore
+              }
+            }
             setSections((prev) =>
               prev.map((s) => (s.id === updated.id ? { ...s, content: updated.content } : s))
             );
@@ -297,10 +322,24 @@ export default function EditorView({ id }: { id: string }) {
           })
           .catch(() => {
             setSaveStatus("unsaved");
+            setError(
+              "Não foi possível salvar suas alterações no servidor. Seu rascunho foi preservado localmente neste navegador."
+            );
           });
       }, 800);
     },
   });
+
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (saveStatus === "unsaved" || saveStatus === "saving") {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [saveStatus]);
 
   useEffect(() => {
     if (!getToken()) {
@@ -350,6 +389,9 @@ export default function EditorView({ id }: { id: string }) {
         if (cancelled) return;
         if (err instanceof ApiError && err.status === 401) return router.replace("/entrar");
         setError(err instanceof Error ? err.message : "Erro ao carregar dados do editor.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
 
     return () => {
@@ -359,13 +401,38 @@ export default function EditorView({ id }: { id: string }) {
 
   useEffect(() => {
     if (!editor || !activeSection) return;
-    const content = activeSection.content;
-    if (content && typeof content === "object" && Object.keys(content).length > 0) {
-      editor.commands.setContent(content, { emitUpdate: false });
-    } else {
-      editor.commands.setContent("<p></p>", { emitUpdate: false });
+    if (loadedSectionIdRef.current === activeSection.id) return;
+    loadedSectionIdRef.current = activeSection.id;
+
+    let restoredFromLocal = false;
+    if (typeof window !== "undefined") {
+      try {
+        const rawDraft = window.localStorage.getItem(`orientador_draft_${id}_${activeSection.id}`);
+        if (rawDraft) {
+          const parsed = JSON.parse(rawDraft) as { content?: Record<string, unknown> };
+          if (parsed?.content && Object.keys(parsed.content).length > 0) {
+            editor.commands.setContent(parsed.content, { emitUpdate: false });
+            restoredFromLocal = true;
+            queueMicrotask(() => {
+              setSaveStatus("unsaved");
+              setNotice("Rascunho local não sincronizado restaurado automaticamente.");
+            });
+          }
+        }
+      } catch {
+        // ignore invalid local draft
+      }
     }
-  }, [selectedSectionId, editor, activeSection]);
+
+    if (!restoredFromLocal) {
+      const content = activeSection.content;
+      if (content && typeof content === "object" && Object.keys(content).length > 0) {
+        editor.commands.setContent(content, { emitUpdate: false });
+      } else {
+        editor.commands.setContent("<p></p>", { emitUpdate: false });
+      }
+    }
+  }, [id, selectedSectionId, editor, activeSection]);
 
   useEffect(() => {
     if (!selectedSectionId) return;
@@ -581,7 +648,7 @@ export default function EditorView({ id }: { id: string }) {
         }
       }
       setPendingReview(null);
-      const canOmit = !prism.requires_disclosure && omitDeclaration;
+      const canOmit = !prism?.requires_disclosure && omitDeclaration;
       await downloadDocx(id, `${project?.title || "trabalho"}.docx`, canOmit);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao exportar DOCX.");
@@ -696,22 +763,17 @@ export default function EditorView({ id }: { id: string }) {
     }
   }
 
-  useEffect(() => {
-    setParaphrases(null); // suggestions belong to the section they were found in
-    setDismissedParaphrases([]);
-  }, [selectedSectionId]);
-
   async function handleFindParaphrases() {
     if (!activeSection) return;
     setSearchingParaphrases(true);
     setError(null);
     try {
+      const targetSectionId = activeSection.id;
       const res = await api<ParaphraseSearchResponse>(
-        `/projects/${id}/sections/${activeSection.id}/provenance/paraphrases`,
+        `/projects/${id}/sections/${targetSectionId}/provenance/paraphrases`,
         { method: "POST" }
       );
-      setParaphrases(res);
-      setDismissedParaphrases([]);
+      setParaphraseState({ sectionId: targetSectionId, data: res, dismissed: [] });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao comparar o texto com os rascunhos da IA.");
     } finally {
@@ -730,8 +792,16 @@ export default function EditorView({ id }: { id: string }) {
       const all = await api<ProjectAuthorshipResponse>(`/projects/${id}/authorship`);
       setPrism(all.project);
       setSectionPrisms(all.sections);
-      setParaphrases((prev) =>
-        prev ? { ...prev, suggestions: prev.suggestions.filter((x) => x.text !== s.text) } : prev
+      setParaphraseState((prev) =>
+        prev
+          ? {
+              ...prev,
+              data: {
+                ...prev.data,
+                suggestions: prev.data.suggestions.filter((x) => x.text !== s.text),
+              },
+            }
+          : prev
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao registrar a confirmação.");
@@ -746,7 +816,9 @@ export default function EditorView({ id }: { id: string }) {
         method: "POST",
         body: { text: s.text },
       });
-      setDismissedParaphrases((prev) => [...prev, s.text]);
+      setParaphraseState((prev) =>
+        prev ? { ...prev, dismissed: [...prev.dismissed, s.text] } : prev
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao registrar a revisão.");
     }
@@ -827,17 +899,19 @@ export default function EditorView({ id }: { id: string }) {
 
       <main className="mx-auto w-full max-w-[1440px] flex-1 px-6 py-8 sm:px-10 flex flex-col gap-6">
         {/* Cabeçalho da tela do Editor */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-borda pb-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
           <div>
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="font-display text-3xl sm:text-[36px] text-ink">
+              <h1 className="font-editorial font-bold text-3xl sm:text-[34px] leading-tight tracking-tight text-ink">
                 Editor do manuscrito
               </h1>
-              <span className="rounded-[6px] border border-borda bg-superficie px-2.5 py-0.5 text-[13px] font-bold uppercase tracking-wider text-locked">
+              <span className="rounded-[6px] border border-[var(--border-subtle)] bg-superficie px-2.5 py-0.5 text-[12px] font-bold uppercase tracking-wider text-locked">
                 {project?.citation_style?.toUpperCase() ?? "ABNT"}
               </span>
             </div>
-            <p className="mt-1 text-[15px] text-locked">{project?.title ?? "Carregando…"}</p>
+            <p className="mt-1 text-[15px] text-locked">
+              {project?.title ?? (loading ? "Carregando…" : "Projeto indisponível (erro de conexão)")}
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -857,7 +931,7 @@ export default function EditorView({ id }: { id: string }) {
               onClick={() => void handleExportLatex()}
               title="Baixar pacote .zip modular pronto para compilar no Overleaf com classe abnTeX2"
             >
-              {isExportingLatex ? "Gerando LaTeX…" : "Exportar LaTeX (.zip Overleaf)"}
+              {isExportingLatex ? "Gerando LaTeX…" : "Exportar LaTeX (.zip)"}
             </Button>
 
             {/* Único botão principal roxo da tela */}
@@ -914,16 +988,16 @@ export default function EditorView({ id }: { id: string }) {
 
         {/* Gradiente Contínuo de Autonomia (0–100%) + Prisma de Autoria */}
         <section
-          aria-label="Gradiente de autonomia da IA e Validador de Autoria"
+          aria-label="Gradiente de autonomia da IA e Registro de proveniência"
           className="space-y-4"
         >
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-stretch">
             {/* Gradiente Contínuo de Intervenção (7 cols) */}
-            <div className="lg:col-span-7 rounded-[12px] border border-borda bg-superficie p-4 flex flex-col justify-between gap-3">
+            <div className="sheet-elevated lg:col-span-7 rounded-[14px] p-4 flex flex-col justify-between gap-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="text-[13px] font-bold uppercase tracking-wider text-locked">
-                    Gradiente de Autonomia da IA ({autonomyIntensity}%)
+                  <span className="text-[12px] font-bold uppercase tracking-wider text-locked tabular-nums">
+                    Nível de apoio da IA ({autonomyIntensity}%)
                   </span>
                   <span
                     className={`rounded-[6px] px-2 py-0.5 text-[11px] font-bold uppercase ${activeZone.badgeClass}`}
@@ -932,7 +1006,7 @@ export default function EditorView({ id }: { id: string }) {
                   </span>
                 </div>
 
-                {!prism.requires_disclosure && (
+                {prism && !prism.requires_disclosure && (
                   <label className="flex items-center gap-2 text-[13px] font-medium text-ink cursor-pointer">
                     <input
                       type="checkbox"
@@ -945,19 +1019,22 @@ export default function EditorView({ id }: { id: string }) {
                 )}
               </div>
 
-              {/* Barra em Gradiente Contínuo + Slider Interativo */}
+              {/* Barra editorial contínua + Slider Interativo */}
               <div className="space-y-2 pt-1">
-                <div className="relative flex items-center">
-                  <div
-                    className="h-3.5 w-full rounded-full border border-borda"
-                    style={{
-                      background:
-                        "linear-gradient(90deg, #5F6E2F 0%, #5F6E2F 25%, #4B2A7B 50%, #E8761E 80%, #E8761E 100%)",
-                    }}
-                  />
+                <div className="relative flex items-center py-1">
+                  <div className="h-2.5 w-full overflow-hidden rounded-full border border-[var(--border-subtle)] bg-[var(--surface-muted)]">
+                    <div
+                      className="h-full rounded-full transition-[width,background-color] duration-150"
+                      style={{
+                        width: `${autonomyIntensity}%`,
+                        backgroundColor:
+                          autonomyIntensity <= 60 ? "var(--purple)" : "var(--orange)",
+                      }}
+                    />
+                  </div>
                   {/* Marco de 60% (Limiar de Isenção COPE/SciELO) */}
                   <div
-                    className="pointer-events-none absolute top-[-6px] bottom-[-6px] w-[2px] bg-ink"
+                    className="pointer-events-none absolute top-0 bottom-0 w-[2px] bg-ink/80"
                     style={{ left: "60%" }}
                     title="Limiar 60% COPE/SciELO: abaixo = revisão isenta; acima = declaração obrigatória"
                   />
@@ -971,28 +1048,28 @@ export default function EditorView({ id }: { id: string }) {
                     onChange={(e) => handleIntensityChange(Number(e.target.value))}
                     className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                   />
-                  {/* Cursor visual do gradiente */}
+                  {/* Cursor visual */}
                   <div
-                    className="pointer-events-none absolute h-6 w-6 -translate-x-1/2 rounded-full border-2 border-ink bg-paper shadow flex items-center justify-center text-[10px] font-bold text-ink transition-all"
+                    className="pointer-events-none absolute h-6 w-6 -translate-x-1/2 rounded-full border-2 border-ink bg-paper shadow-sm flex items-center justify-center text-[10px] font-bold tabular-nums text-ink transition-[left] duration-150"
                     style={{ left: `${autonomyIntensity}%` }}
                   >
                     {autonomyIntensity}
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between text-[11px] font-semibold text-locked">
+                <div className="flex items-center justify-between text-[11px] font-semibold tabular-nums text-locked">
                   <span>0% Socrático</span>
                   <span>25% Ortografia</span>
                   <span>60% Limiar COPE/SciELO</span>
-                  <span>100% Redator com Fontes</span>
+                  <span>100% Redator</span>
                 </div>
               </div>
 
-              {/* Presets rápidos do Espectro + Descrição da Zona Ativa */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-borda bg-paper/60 px-3 py-2">
-                <div className="space-y-0.5">
-                  <div className="text-[14px] font-bold text-ink">{activeZone.zoneTitle}</div>
-                  <p className="text-[13px] text-locked">{activeZone.description}</p>
+              {/* Presets rápidos + Descrição da Zona Ativa */}
+              <div className="panel-recessed flex flex-wrap items-center justify-between gap-2 rounded-[10px] px-3 py-2">
+                <div className="space-y-0.5 max-w-[46ch]">
+                  <div className="text-[13px] font-bold text-ink">{activeZone.zoneTitle}</div>
+                  <p className="text-[12px] text-locked leading-snug">{activeZone.description}</p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1007,10 +1084,10 @@ export default function EditorView({ id }: { id: string }) {
                       key={preset.val}
                       type="button"
                       onClick={() => handleIntensityChange(preset.val)}
-                      className={`min-h-[44px] rounded-[6px] border px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
+                      className={`min-h-[36px] rounded-[8px] border px-2.5 py-1 text-[12px] font-bold tabular-nums transition cursor-pointer ${
                         autonomyIntensity === preset.val
                           ? "border-purple bg-purple text-paper"
-                          : "border-borda bg-superficie text-ink hover:bg-paper"
+                          : "border-[var(--border-subtle)] bg-superficie text-ink hover:border-purple/50 hover:bg-paper"
                       }`}
                     >
                       {preset.label}
@@ -1022,19 +1099,19 @@ export default function EditorView({ id }: { id: string }) {
 
             {/* Prisma de Autoria + Registro de autoria (5 cols) */}
             <div className="lg:col-span-5 flex flex-col justify-between gap-2.5">
-              <AuthorshipPrismBar prism={prism} />
+              <AuthorshipPrismBar prism={prism} onRetry={() => void refreshCoherence()} />
 
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-borda bg-superficie px-3.5 py-2.5">
-                <div className="text-[13px] text-ink">
-                  <strong>Registro de autoria:</strong> mostra o que a IA inseriu e o que foi colado nesta seção. Não analisa estilo.
+              <div className="sheet-elevated flex flex-wrap items-center justify-between gap-2 rounded-[12px] px-3.5 py-2.5">
+                <div className="text-[13px] text-ink max-w-[34ch]">
+                  <strong>Registro de autoria:</strong> mostra o que a IA inseriu e o que foi colado nesta seção.
                 </div>
                 <button
                   type="button"
                   disabled={!activeSection}
                   onClick={() => setShowLedger((v) => !v)}
-                  className="rounded-[8px] border border-purple bg-skipped-bg/60 px-3 py-1.5 text-[13px] font-bold text-purple hover:bg-purple hover:text-paper transition cursor-pointer"
+                  className="min-h-[38px] rounded-[8px] border border-purple/40 bg-skipped-bg/70 px-3 py-1.5 text-[13px] font-bold text-purple hover:bg-purple hover:text-paper transition cursor-pointer disabled:opacity-50"
                 >
-                  {showLedger ? "Ocultar registro" : "Ver registro desta seção"}
+                  {showLedger ? "Ocultar registro" : "Ver registro da seção"}
                 </button>
               </div>
             </div>
@@ -1044,18 +1121,18 @@ export default function EditorView({ id }: { id: string }) {
           {showLedger && (
             <div
               aria-label="Registro de autoria da seção"
-              className="rounded-[14px] border-2 border-purple bg-superficie p-5 space-y-3"
+              className="sheet-elevated rounded-[14px] border-2 border-purple p-5 space-y-3"
             >
-              <h2 className="font-display text-lg text-ink">
+              <h2 className="font-editorial font-semibold text-lg text-ink">
                 Registro de autoria · {activeSection?.title}
               </h2>
-              {(activeSectionPrism.events ?? []).length === 0 ? (
+              {(activeSectionPrism?.events ?? []).length === 0 ? (
                 <p className="text-[14px] text-locked">
                   Nada registrado: nenhum texto de IA foi inserido e nenhuma colagem foi informada nesta seção.
                 </p>
               ) : (
                 <ul className="space-y-2">
-                  {(activeSectionPrism.events ?? []).map((ev) => (
+                  {(activeSectionPrism?.events ?? []).map((ev) => (
                     <li
                       key={ev.id ?? `${ev.kind}-${ev.created_at}`}
                       className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-borda bg-paper/40 p-3 text-[14px] text-ink"
@@ -1160,11 +1237,11 @@ export default function EditorView({ id }: { id: string }) {
           {/* Coluna Esquerda: Sumário de Seções (3 cols) */}
           <aside
             aria-label="Árvore de seções"
-            className={`rounded-[16px] border border-borda bg-superficie p-5 lg:col-span-3 flex-col gap-4 ${sidebarOpen ? "flex" : "hidden"} lg:flex`}
+            className={`panel-recessed rounded-[16px] p-5 lg:col-span-3 flex-col gap-4 ${sidebarOpen ? "flex" : "hidden"} lg:flex`}
           >
-            <div className="flex items-center justify-between border-b border-borda pb-3">
-              <h2 className="font-display text-lg text-ink">Sumário de seções</h2>
-              <span className="rounded-[6px] bg-paper px-2.5 py-0.5 text-[13px] font-bold text-locked">
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+              <h2 className="font-editorial font-semibold text-lg text-ink">Sumário de seções</h2>
+              <span className="rounded-[6px] bg-paper px-2.5 py-0.5 text-[13px] font-bold tabular-nums text-locked border border-[var(--border-subtle)]">
                 {sections.length}
               </span>
             </div>
@@ -1180,8 +1257,8 @@ export default function EditorView({ id }: { id: string }) {
                     onClick={() => setSelectedSectionId(sec.id)}
                     className={`group flex min-h-[44px] items-center justify-between rounded-[10px] px-3 py-2 text-[15px] cursor-pointer transition border ${
                       isSelected
-                        ? "border-2 border-purple bg-paper font-bold text-ink"
-                        : "border-transparent text-ink hover:bg-paper/60"
+                        ? "border-2 border-purple bg-superficie font-bold text-ink shadow-sm"
+                        : "border-transparent text-ink hover:bg-paper/70"
                     }`}
                   >
                     <div className="flex items-center gap-2 truncate">
@@ -1191,10 +1268,10 @@ export default function EditorView({ id }: { id: string }) {
                       <span className="truncate">{sec.title}</span>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       {sec.concept_ids.length > 0 && (
                         <span
-                          className="rounded-[6px] bg-skipped-bg px-2 py-0.5 text-[13px] font-bold text-purple"
+                          className="rounded-[6px] bg-skipped-bg px-2 py-0.5 text-[13px] font-bold tabular-nums text-purple"
                           title={`${sec.concept_ids.length} conceitos vinculados`}
                         >
                           {sec.concept_ids.length}
@@ -1207,10 +1284,10 @@ export default function EditorView({ id }: { id: string }) {
                           void handleDeleteSection(sec.id);
                         }}
                         aria-label={`Excluir seção ${sec.title}`}
-                        className="opacity-0 group-hover:opacity-100 text-[14px] text-locked hover:text-ink px-1 cursor-pointer"
+                        className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 h-8 w-8 flex items-center justify-center rounded-[6px] text-locked hover:bg-brand-red/10 hover:text-brand-red transition cursor-pointer"
                         title="Excluir seção"
                       >
-                        ✕
+                        <CloseIcon className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
@@ -1218,14 +1295,14 @@ export default function EditorView({ id }: { id: string }) {
               })}
             </div>
 
-            <form onSubmit={handleAddSection} className="border-t border-borda pt-4 space-y-2.5">
+            <form onSubmit={handleAddSection} className="border-t border-[var(--border-subtle)] pt-4 space-y-2.5">
               <input
                 type="text"
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 aria-label="Título da nova seção"
                 placeholder="Nova seção (ex: 3.1 Hipóteses)"
-                className="w-full h-[44px] rounded-[10px] border border-borda bg-paper/40 px-3 text-[15px] text-ink focus:border-purple"
+                className="w-full h-[44px] rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-input)] px-3 text-[15px] text-ink focus:border-purple outline-none transition-[border-color] duration-150"
               />
               <Button
                 type="submit"
@@ -1241,7 +1318,7 @@ export default function EditorView({ id }: { id: string }) {
           {/* Coluna Central: Área de Escrita do Manuscrito (5 cols) */}
           <section
             aria-label="Editor de texto acadêmico"
-            className="flex flex-col rounded-[16px] border border-borda bg-superficie lg:col-span-5"
+            className="sheet-elevated flex flex-col rounded-[16px] lg:col-span-5"
           >
             {/* Barra de Formatação + @Citação Verificada + Marca-Texto em Revisão */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-borda px-4 py-2.5 text-[15px]">
@@ -1320,7 +1397,7 @@ export default function EditorView({ id }: { id: string }) {
                   type="button"
                   onClick={handleAnchorSelectionForComment}
                   title="Selecionar trecho do texto para ancorar comentário ou pergunta"
-                  className="min-h-[40px] rounded-[8px] bg-orange px-3 text-[14px] font-bold text-ink cursor-pointer hover:opacity-95"
+                  className="min-h-[40px] rounded-[8px] border border-orange/45 bg-orange/15 px-3 text-[14px] font-bold text-[#8C3B00] cursor-pointer hover:bg-orange/25 transition"
                 >
                   Grifar trecho
                 </button>
@@ -1332,14 +1409,18 @@ export default function EditorView({ id }: { id: string }) {
                 </span>
                 <span
                   className={`inline-flex items-center gap-1 font-bold ${
-                    saveStatus === "saved"
+                    !activeSection
+                      ? "text-locked"
+                      : saveStatus === "saved"
                       ? "text-done"
                       : saveStatus === "saving"
                       ? "text-purple"
                       : "text-locked"
                   }`}
                 >
-                  {saveStatus === "saved"
+                  {!activeSection
+                    ? "Indisponível"
+                    : saveStatus === "saved"
                     ? "Salvo"
                     : saveStatus === "saving"
                     ? "Salvando…"
@@ -1397,9 +1478,10 @@ export default function EditorView({ id }: { id: string }) {
                   <button
                     type="button"
                     onClick={() => setShowCitePicker(false)}
-                    className="text-[14px] font-bold text-locked hover:text-ink cursor-pointer"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[8px] px-2.5 text-[14px] font-bold text-locked hover:bg-borda/30 hover:text-ink transition cursor-pointer"
                   >
-                    Fechar ✕
+                    Fechar
+                    <CloseIcon className="h-3.5 w-3.5" />
                   </button>
                 </div>
 
@@ -1463,7 +1545,7 @@ export default function EditorView({ id }: { id: string }) {
           {/* Coluna Direita: Coerência, Conceitos e Comentários (4 cols) */}
           <aside
             aria-label="Painel de coerência e conceitos"
-            className="rounded-[16px] border border-borda bg-superficie p-5 lg:col-span-4 flex flex-col gap-4"
+            className="panel-recessed rounded-[16px] p-5 lg:col-span-4 flex flex-col gap-4"
           >
             {/* Seletor de Abas */}
             <div className="flex flex-wrap border-b border-borda gap-1.5 text-[14px]">
@@ -2056,7 +2138,7 @@ export default function EditorView({ id }: { id: string }) {
                     >
                       {anchor && (
                         <blockquote className="rounded-[6px] bg-orange/20 px-2.5 py-1.5 font-serif-academic text-[13px] italic text-ink border-l-2 border-orange">
-                          "{anchor}"
+                          &ldquo;{anchor}&rdquo;
                         </blockquote>
                       )}
                       <p className="text-[14px] text-ink whitespace-pre-wrap">{body}</p>
@@ -2085,7 +2167,7 @@ export default function EditorView({ id }: { id: string }) {
                   {anchorQuote && (
                     <div className="flex items-start gap-2 rounded-[10px] bg-orange/20 px-3 py-2">
                       <blockquote className="flex-1 font-serif-academic text-[13px] italic text-ink truncate">
-                        "{anchorQuote}"
+                        &ldquo;{anchorQuote}&rdquo;
                       </blockquote>
                       <button
                         type="button"
@@ -2171,21 +2253,27 @@ export default function EditorView({ id }: { id: string }) {
 
         {/* Modal: Convidar Orientador */}
         {showInviteModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 px-4">
-            <div className="w-full max-w-md rounded-[20px] border border-borda bg-paper p-6 shadow-2xl space-y-5">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/55 backdrop-blur-[2px] px-4">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Convidar Orientador"
+              className="w-full max-w-md rounded-[20px] border border-[var(--border-subtle)] bg-paper p-6 shadow-[var(--shadow-popover)] space-y-5"
+            >
               <div className="flex items-center justify-between">
-                <h2 className="font-display text-xl text-ink">Convidar Orientador</h2>
+                <h2 className="font-editorial font-semibold text-xl text-ink">Convidar Orientador</h2>
                 <button
                   type="button"
                   onClick={() => setShowInviteModal(false)}
-                  className="text-locked hover:text-ink text-xl font-bold cursor-pointer"
+                  aria-label="Fechar modal"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-[10px] text-locked hover:bg-borda/30 hover:text-ink transition cursor-pointer"
                 >
-                  ✕
+                  <CloseIcon className="h-4 w-4" />
                 </button>
               </div>
 
               <div className="space-y-2">
-                <div className="text-[13px] font-bold uppercase tracking-wider text-locked">
+                <div className="text-[13px] font-bold uppercase tracking-wider text-locked tabular-nums">
                   Orientadores atuais ({advisors.length})
                 </div>
                 {advisors.length === 0 ? (
@@ -2206,7 +2294,7 @@ export default function EditorView({ id }: { id: string }) {
                   onChange={(e) => setAdvisorEmail(e.target.value)}
                   placeholder="E-mail do orientador…"
                   required
-                  className="w-full h-[44px] rounded-[10px] border border-borda bg-superficie px-3.5 text-[15px] text-ink focus:border-purple"
+                  className="w-full h-[44px] rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-input)] px-3.5 text-[15px] text-ink focus:border-purple outline-none transition-[border-color] duration-150"
                 />
                 <Button type="submit" variant="primary" disabled={!advisorEmail.trim()} className="w-full">
                   Enviar convite

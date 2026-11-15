@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import React, { useCallback, useRef, useState } from "react";
-import { ApiError, api, getToken, uploadDocumentPdf, WORK_LABELS } from "@/lib/api";
+import { ApiError, api, getToken, setToken, uploadDocumentPdf, WORK_LABELS } from "@/lib/api";
 import { AppHeader } from "@/components/app-header";
 import { AlertBanner, Button } from "@/components/ui";
 
@@ -40,10 +40,10 @@ const CITATION_STYLES = [
 ];
 
 const inputCls =
-  "mt-1.5 w-full h-[46px] rounded-[10px] border border-borda bg-superficie px-3.5 text-[15px] text-ink focus:border-purple outline-none transition";
+  "mt-1.5 w-full h-[46px] rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-input)] px-3.5 text-[15px] text-ink focus:border-purple outline-none transition-[border-color,background-color] duration-150";
 
 const selectCls =
-  "mt-1.5 w-full h-[46px] rounded-[10px] border border-borda bg-superficie px-3.5 text-[15px] text-ink focus:border-purple outline-none transition";
+  "w-full h-[46px] appearance-none rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-input)] pl-3.5 pr-9 text-[15px] leading-[44px] text-ink focus:border-purple outline-none transition-[border-color,background-color] duration-150";
 
 // ── Step indicator ─────────────────────────────────────────────────────────────
 
@@ -60,12 +60,12 @@ function StepDots({ current, total }: { current: number; total: number }) {
             role="listitem"
             aria-current={active ? "step" : undefined}
             className={[
-              "flex h-8 w-8 items-center justify-center rounded-full text-[14px] font-bold transition-all",
+              "flex h-8 w-8 items-center justify-center rounded-full text-[14px] font-bold tabular-nums transition-all",
               done
                 ? "bg-done text-paper"
                 : active
                 ? "bg-purple text-paper ring-4 ring-purple/20"
-                : "border-2 border-borda text-locked",
+                : "border-2 border-[var(--border-subtle)] text-locked",
             ].join(" ")}
           >
             {done ? (
@@ -172,6 +172,7 @@ export default function NovoProjetoPage() {
 
   // Created project id (set after step 1 submit)
   const [projectId, setProjectId] = useState<string | null>(null);
+  const authTokenRef = useRef<string | null>(null);
 
   // Step 2 data
   const [refText, setRefText] = useState("");
@@ -190,7 +191,7 @@ export default function NovoProjetoPage() {
   function addTextRefs() {
     const lines = refText
       .split("\n")
-      .map((l) => l.trim())
+      .map((l) => l.replace(/^(?:[\u2022\u2023\u25E6\u2043\u2219\u00B7\-\*\u2013\u2014]+|\d+[\.\)])\s*/, "").trim())
       .filter((l) => l.length > 10);
     if (lines.length === 0) return;
     setRefs((prev) => [
@@ -226,7 +227,9 @@ export default function NovoProjetoPage() {
 
   async function handleCreateProject(e: React.FormEvent) {
     e.preventDefault();
-    if (!getToken()) { router.replace("/entrar"); return; }
+    const tok = getToken();
+    if (!tok) { router.replace("/entrar"); return; }
+    authTokenRef.current = tok;
     setBusy(true);
     setError(null);
     try {
@@ -267,24 +270,33 @@ export default function NovoProjetoPage() {
 
   const processRefs = useCallback(async () => {
     if (!projectId) return;
+    if (!getToken() && authTokenRef.current) {
+      setToken(authTokenRef.current);
+    }
     setAllDone(false);
     const log: string[] = [];
+    let successCount = refs.filter((r) => r.status === "done").length;
 
     for (const ref of refs) {
+      if (ref.status === "done") continue;
+      if (!getToken() && authTokenRef.current) {
+        setToken(authTokenRef.current);
+      }
       setRefs((prev) =>
         prev.map((r) => (r.id === ref.id ? { ...r, status: "processing" } : r))
       );
 
       if (ref.type === "pdf" && ref.file) {
-        log.push(`📄 Enviando PDF: ${ref.file.name}…`);
+        log.push(`Enviando PDF: ${ref.file.name}…`);
         setProcessingLog([...log]);
         try {
           const uploaded = await uploadDocumentPdf(projectId, ref.file, undefined);
-          log.push(`   ✓ Recebido como "${uploaded.title}". Dissecando trechos…`);
+          log.push(`   [OK] Recebido como "${uploaded.title}". Dissecando trechos…`);
           setProcessingLog([...log]);
           await api(`/projects/${projectId}/documents/${uploaded.id}/dissect`, { method: "POST" });
-          log.push(`   ✓ Análise completa — trechos classificados e indexados.`);
+          log.push(`   [OK] Análise completa — trechos classificados e indexados.`);
           setProcessingLog([...log]);
+          successCount += 1;
           setRefs((prev) =>
             prev.map((r) =>
               r.id === ref.id ? { ...r, status: "done", result: { id: uploaded.id, title: uploaded.title } } : r
@@ -292,14 +304,14 @@ export default function NovoProjetoPage() {
           );
         } catch (err) {
           const msg = err instanceof Error ? err.message : "Erro desconhecido";
-          log.push(`   ✗ Falha: ${msg}`);
+          log.push(`   [ERRO] Falha: ${msg}`);
           setProcessingLog([...log]);
           setRefs((prev) =>
             prev.map((r) => (r.id === ref.id ? { ...r, status: "error", errorMsg: msg } : r))
           );
         }
       } else if (ref.type === "text") {
-        log.push(`📚 Processando referência: ${ref.raw.slice(0, 60)}…`);
+        log.push(`Processando referência: ${ref.raw.slice(0, 60)}…`);
         setProcessingLog([...log]);
         try {
           // Send raw citation string to the bibliography endpoint
@@ -307,14 +319,15 @@ export default function NovoProjetoPage() {
             `/projects/${projectId}/documents/import-citation`,
             { method: "POST", body: { raw_citation: ref.raw, citation_style: draft.citation_style } }
           );
-          log.push(`   ✓ Importada: "${result.title}"`);
+          log.push(`   [OK] Importada: "${result.title}"`);
           setProcessingLog([...log]);
+          successCount += 1;
           setRefs((prev) =>
             prev.map((r) => (r.id === ref.id ? { ...r, status: "done", result } : r))
           );
         } catch (err) {
           const msg = err instanceof Error ? err.message : "Erro desconhecido";
-          log.push(`   ✗ Falha: ${msg}`);
+          log.push(`   [ERRO] Falha: ${msg}`);
           setProcessingLog([...log]);
           setRefs((prev) =>
             prev.map((r) => (r.id === ref.id ? { ...r, status: "error", errorMsg: msg } : r))
@@ -324,8 +337,7 @@ export default function NovoProjetoPage() {
     }
 
     log.push("─────────────────────────────────────");
-    const doneCount = refs.filter((r) => r.status !== "error").length;
-    log.push(`✅ ${doneCount} de ${refs.length} referências processadas com sucesso.`);
+    log.push(`Concluído: ${successCount} de ${refs.length} referências processadas com sucesso.`);
     setProcessingLog([...log]);
     setAllDone(true);
   }, [projectId, refs, draft.citation_style]);
@@ -355,13 +367,13 @@ export default function NovoProjetoPage() {
 
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h1 className="font-display text-3xl sm:text-[36px] text-ink leading-tight">
+              <h1 className="font-editorial font-bold text-3xl sm:text-[36px] text-ink leading-tight">
                 Novo projeto
               </h1>
               <p className="mt-1 text-[15px] text-locked">
                 {stepLabels[step - 1]}
                 {step < 3 && (
-                  <span className="ml-2 text-[13px] text-locked/60">
+                  <span className="ml-2 text-[13px] tabular-nums text-locked/60">
                     — etapa {step} de 3
                   </span>
                 )}
@@ -376,7 +388,7 @@ export default function NovoProjetoPage() {
         {/* ─── ETAPA 1: Dados básicos ───────────────────────────────────────── */}
         {step === 1 && (
           <form onSubmit={handleCreateProject} className="space-y-5">
-            <div className="rounded-[16px] border border-borda bg-superficie p-6 sm:p-8 space-y-5">
+            <div className="sheet-elevated rounded-[16px] p-6 sm:p-8 space-y-5">
 
               <label className="block text-[15px] font-medium text-ink">
                 Título do trabalho <span className="text-brand-red">*</span>
@@ -395,32 +407,42 @@ export default function NovoProjetoPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <label className="block text-[15px] font-medium text-ink">
                   Tipo de trabalho <span className="text-brand-red">*</span>
-                  <select
-                    name="work"
-                    required
-                    value={draft.work}
-                    onChange={(e) => setDraft({ ...draft, work: e.target.value })}
-                    className={selectCls}
-                  >
-                    {Object.entries(WORK_LABELS).map(([value, label]) => (
-                      <option key={value} value={value}>{label}</option>
-                    ))}
-                  </select>
+                  <span className="relative mt-1.5 block">
+                    <select
+                      name="work"
+                      required
+                      value={draft.work}
+                      onChange={(e) => setDraft({ ...draft, work: e.target.value })}
+                      className={selectCls}
+                    >
+                      {Object.entries(WORK_LABELS).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.8} className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-locked" aria-hidden="true">
+                      <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </span>
                 </label>
 
                 <label className="block text-[15px] font-medium text-ink">
                   Norma de citação <span className="text-brand-red">*</span>
-                  <select
-                    name="citation_style"
-                    required
-                    value={draft.citation_style}
-                    onChange={(e) => setDraft({ ...draft, citation_style: e.target.value })}
-                    className={selectCls}
-                  >
-                    {CITATION_STYLES.map(({ value, label }) => (
-                      <option key={value} value={value}>{label}</option>
-                    ))}
-                  </select>
+                  <span className="relative mt-1.5 block">
+                    <select
+                      name="citation_style"
+                      required
+                      value={draft.citation_style}
+                      onChange={(e) => setDraft({ ...draft, citation_style: e.target.value })}
+                      className={selectCls}
+                    >
+                      {CITATION_STYLES.map(({ value, label }) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.8} className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-locked" aria-hidden="true">
+                      <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </span>
                 </label>
               </div>
 
@@ -482,11 +504,11 @@ export default function NovoProjetoPage() {
         {/* ─── ETAPA 2: Referências bibliográficas ─────────────────────────── */}
         {step === 2 && (
           <div className="space-y-5">
-            <div className="rounded-[16px] border border-borda bg-superficie p-6 sm:p-8 space-y-6">
+            <div className="sheet-elevated rounded-[16px] p-6 sm:p-8 space-y-6">
 
               {/* Texto livre: cole lista de referências */}
               <section>
-                <h2 className="font-display text-xl text-ink mb-1">
+                <h2 className="font-editorial font-semibold text-xl text-ink mb-1">
                   Cole sua lista de referências
                 </h2>
                 <p className="text-[14px] text-locked mb-3">
@@ -498,7 +520,7 @@ export default function NovoProjetoPage() {
                   onChange={(e) => setRefText(e.target.value)}
                   rows={5}
                   placeholder={`SILVA, João. Título do livro. São Paulo: Editora, 2022.\nAUTOR, A. Title of paper. Journal, v. 10, n. 2, p. 100–115, 2020.\n…`}
-                  className="w-full rounded-[12px] border border-borda bg-paper px-4 py-3 text-[14px] text-ink focus:border-purple outline-none transition resize-y font-mono leading-relaxed"
+                  className="w-full rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-input)] px-4 py-3 text-[14px] text-ink focus:border-purple outline-none transition-[border-color] duration-150 resize-y font-mono leading-relaxed"
                 />
                 <div className="mt-2 flex justify-end">
                   <Button
@@ -514,14 +536,14 @@ export default function NovoProjetoPage() {
 
               {/* Divider */}
               <div className="flex items-center gap-3 text-[13px] text-locked">
-                <div className="flex-1 border-t border-borda" />
+                <div className="flex-1 border-t border-[var(--border-subtle)]" />
                 <span>ou</span>
-                <div className="flex-1 border-t border-borda" />
+                <div className="flex-1 border-t border-[var(--border-subtle)]" />
               </div>
 
               {/* PDF drop zone */}
               <section>
-                <h2 className="font-display text-xl text-ink mb-1">
+                <h2 className="font-editorial font-semibold text-xl text-ink mb-1">
                   Arraste os PDFs diretamente
                 </h2>
                 <p className="text-[14px] text-locked mb-3">
@@ -557,7 +579,7 @@ export default function NovoProjetoPage() {
                           type="button"
                           onClick={() => removeRef(r.id)}
                           aria-label="Remover"
-                          className="shrink-0 text-locked hover:text-brand-red transition cursor-pointer"
+                          className="shrink-0 -mr-1.5 flex h-9 w-9 items-center justify-center rounded-[8px] text-locked hover:bg-brand-red/10 hover:text-brand-red transition cursor-pointer"
                         >
                           <svg viewBox="0 0 16 16" fill="none" className="h-4 w-4">
                             <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth={2} strokeLinecap="round" />
@@ -574,7 +596,7 @@ export default function NovoProjetoPage() {
               <button
                 type="button"
                 onClick={() => setStep(1)}
-                className="text-[14px] font-bold text-locked hover:text-ink transition cursor-pointer"
+                className="inline-flex min-h-[44px] items-center text-[14px] font-bold text-locked hover:text-ink transition cursor-pointer"
               >
                 ← Voltar
               </button>
@@ -582,7 +604,10 @@ export default function NovoProjetoPage() {
                 <Button
                   type="button"
                   variant="secondary"
-                  onClick={() => router.push(`/projetos/${projectId}/arvore`)}
+                  onClick={() => {
+                    if (!getToken() && authTokenRef.current) setToken(authTokenRef.current);
+                    router.push(`/projetos/${projectId}/arvore`);
+                  }}
                 >
                   Pular por agora
                 </Button>
@@ -600,15 +625,24 @@ export default function NovoProjetoPage() {
         )}
 
         {/* ─── ETAPA 3: Processando ─────────────────────────────────────────── */}
-        {step === 3 && (
+        {step === 3 && (() => {
+          const doneCount = refs.filter((r) => r.status === "done").length;
+          const errorCount = refs.filter((r) => r.status === "error").length;
+          return (
           <div className="space-y-5">
-            <div className="rounded-[16px] border border-borda bg-superficie p-6 sm:p-8 space-y-5">
+            <div className="sheet-elevated rounded-[16px] p-6 sm:p-8 space-y-5">
               <div className="flex items-center gap-3">
                 {!allDone ? (
                   <svg className="h-6 w-6 animate-spin text-purple" viewBox="0 0 24 24" fill="none">
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" />
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
                   </svg>
+                ) : errorCount > 0 && doneCount === 0 ? (
+                  <div className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-red">
+                    <svg viewBox="0 0 16 16" fill="none" className="h-4 w-4 text-paper">
+                      <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" />
+                    </svg>
+                  </div>
                 ) : (
                   <div className="flex h-6 w-6 items-center justify-center rounded-full bg-done">
                     <svg viewBox="0 0 16 16" fill="none" className="h-4 w-4 text-paper">
@@ -616,8 +650,14 @@ export default function NovoProjetoPage() {
                     </svg>
                   </div>
                 )}
-                <h2 className="font-display text-xl text-ink">
-                  {allDone ? "Processamento concluído!" : "Processando referências…"}
+                <h2 className="font-editorial font-semibold text-xl text-ink">
+                  {!allDone
+                    ? "Processando referências…"
+                    : errorCount > 0 && doneCount === 0
+                    ? "Falha ao processar referências"
+                    : errorCount > 0
+                    ? `Processamento concluído (${doneCount} de ${refs.length} com sucesso)`
+                    : "Processamento concluído!"}
                 </h2>
               </div>
 
@@ -663,7 +703,7 @@ export default function NovoProjetoPage() {
               {processingLog.length > 0 && (
                 <div className="rounded-[10px] bg-ink p-4 font-mono text-[13px] text-paper/80 space-y-0.5 max-h-[220px] overflow-y-auto">
                   {processingLog.map((line, i) => (
-                    <p key={i} className={line.startsWith("✅") ? "text-done font-bold" : line.startsWith("   ✗") ? "text-brand-red" : ""}>
+                    <p key={i} className={line.startsWith("Concluído:") ? "text-done font-bold" : line.startsWith("   [ERRO]") ? "text-brand-red" : ""}>
                       {line}
                     </p>
                   ))}
@@ -672,18 +712,31 @@ export default function NovoProjetoPage() {
             </div>
 
             {allDone && (
-              <div className="flex justify-end gap-3">
+              <div className="flex flex-wrap justify-end gap-3">
+                {errorCount > 0 && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => void processRefs()}
+                  >
+                    Tentar novamente ({errorCount})
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="primary"
-                  onClick={() => router.push(`/projetos/${projectId}/arvore`)}
+                  onClick={() => {
+                    if (!getToken() && authTokenRef.current) setToken(authTokenRef.current);
+                    router.push(`/projetos/${projectId}/arvore`);
+                  }}
                 >
                   Abrir projeto → Árvore de tarefas
                 </Button>
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
       </main>
     </div>
   );

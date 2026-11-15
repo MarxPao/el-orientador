@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
+import { Suspense } from "react";
 import { RouteProgress } from "@/components/route-progress";
+import { GlobalAiChat } from "@/components/global-ai-chat";
 
 // Fontes empacotadas no projeto (sem Google Fonts): o build e o uso funcionam offline.
 const fontDisplay = localFont({
@@ -39,6 +41,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-full flex flex-col bg-paper text-ink">
         <RouteProgress />
         {children}
+        <Suspense fallback={null}>
+          <GlobalAiChat />
+        </Suspense>
       </body>
     </html>
   );

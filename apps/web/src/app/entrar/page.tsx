@@ -7,7 +7,7 @@ import { Logo } from "@/components/logo";
 import { AlertBanner, Button } from "@/components/ui";
 
 const inputClass =
-  "mt-1.5 w-full h-[48px] rounded-[10px] border border-borda bg-superficie px-4 text-[15px] text-ink placeholder:text-locked/60 focus:border-purple outline-none transition";
+  "mt-1.5 w-full h-[48px] rounded-[10px] border border-[var(--border-strong)] bg-surface-input px-4 text-[15px] text-ink placeholder:text-locked/65 focus:bg-superficie focus:border-purple outline-none transition-[background-color,border-color] duration-150";
 
 export default function EntrarPage() {
   const router = useRouter();
@@ -56,61 +56,43 @@ export default function EntrarPage() {
       <aside
         aria-label="Apresentação da marca"
         className="w-full lg:w-[480px] xl:w-[520px] shrink-0 bg-purple text-paper
-                   flex flex-col justify-between gap-10
+                   flex flex-col justify-center gap-9
                    px-8 py-10 sm:px-12 sm:py-14"
       >
         {/* Topo: logo + headline — sempre visível */}
         <div>
-          <Logo variant="invertida" withSignature={true} className="w-[200px] sm:w-[260px] lg:w-[280px] h-auto" />
+          <Logo variant="invertida" withSignature={true} className="w-[200px] sm:w-[250px] lg:w-[270px] h-auto" />
 
-          <h1 className="mt-8 font-display text-[24px] sm:text-[30px] lg:text-[34px] leading-tight text-paper">
+          <h1 className="mt-8 font-display text-[26px] sm:text-[32px] lg:text-[36px] leading-[1.15] text-paper">
             Uma pergunta por vez.<br />
             Um argumento de cada vez.
           </h1>
 
-          <p className="mt-3 font-serif-academic text-[15px] sm:text-[17px] leading-[1.6] text-paper/85">
-            O El Orientador guia sua pesquisa com o método socrático —
+          <p className="mt-4 font-serif-academic text-[16px] sm:text-[17px] leading-[1.6] text-paper/85 max-w-[40ch]">
+            O El Orientador conduz sua pesquisa pelo método socrático —
             cada afirmação apoiada em um trecho literal verificado,
-            nenhuma resposta entregue sem antes você pensar.
+            sem respostas prontas no lugar do seu pensamento.
           </p>
-
-          {/* Feature list — oculta no mobile para o form aparecer acima da dobra */}
-          <ul className="hidden lg:block mt-8 space-y-3">
-            {[
-              "Orientação socrática passo a passo",
-              "Citações rastreadas até a fonte",
-              "Colaboração com orientadores",
-              "Relatório acadêmico gerado automaticamente",
-            ].map((feat) => (
-              <li key={feat} className="flex items-start gap-2.5 text-[14px] text-paper/80">
-                <svg viewBox="0 0 16 16" fill="none" className="h-4 w-4 shrink-0 mt-0.5 text-orange">
-                  <circle cx="8" cy="8" r="7" stroke="currentColor" strokeWidth="1.5" />
-                  <polyline points="5,8 7,10.5 11,6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                {feat}
-              </li>
-            ))}
-          </ul>
         </div>
 
-        {/* Exemplo ilustrativo — oculto no mobile */}
+        {/* Artefato ilustrativo de caderno anotado — oculto no mobile */}
         <div
           aria-label="Exemplo de funcionamento"
-          className="hidden lg:block rounded-[14px] border border-paper/20 bg-paper p-5 text-ink space-y-4"
+          className="hidden lg:block rounded-[14px] border border-paper/15 bg-paper p-5 text-ink space-y-4 shadow-[0_12px_32px_rgba(18,10,32,0.28)]"
         >
-          <p className="font-serif-academic text-[16px] leading-[1.55] text-ink">
+          <p className="font-serif-academic text-[16px] leading-[1.6] text-ink">
             Toda afirmação do capítulo precisa de{" "}
-            <span className="bg-orange text-ink px-1.5 py-0.5 rounded font-medium">um trecho que a sustente</span>.
+            <mark className="mark-orange font-medium">um trecho que a sustente</mark>.
           </p>
           <div className="rounded-[10px] bg-purple px-4 py-3 text-[14px] font-medium text-paper">
-            Qual trecho da literatura sustenta isso?
+            Qual trecho da literatura sustenta essa relação?
           </div>
           <div className="flex items-center gap-3 pt-1">
             <span className="inline-block rounded-[6px] border-2 border-brand-red px-2.5 py-0.5 font-display text-[12px] tracking-wider uppercase text-brand-red -rotate-2">
               ATENÇÃO
             </span>
-            <span className="text-[13px] text-ink leading-snug">
-              Esta afirmação ainda não tem trecho verificado.
+            <span className="text-[13px] text-locked leading-snug">
+              Afirmação ainda sem trecho verificado no mapa.
             </span>
           </div>
         </div>
@@ -133,7 +115,7 @@ export default function EntrarPage() {
                 aria-selected={mode === m}
                 type="button"
                 onClick={() => switchMode(m)}
-                className={`flex-1 min-h-[42px] rounded-[9px] text-[14px] font-medium transition cursor-pointer
+                className={`flex-1 min-h-[44px] rounded-[9px] text-[14px] font-medium transition cursor-pointer
                   ${mode === m
                     ? "bg-purple text-paper shadow-sm"
                     : "text-locked hover:text-ink"

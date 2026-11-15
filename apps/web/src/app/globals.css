@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* ==========================================================================
-   El Orientador — Manual de Marca v2 (Tokens Visuais)
+   El Orientador — Manual de Marca v2 + Craft Floor
    Contrastes medidos sobre o papel crema (#F6EEDC):
    - Tinta (#241E1A): 14,25:1
    - Roxo (#4B2A7B): 9,49:1
@@ -21,13 +21,25 @@
   --done: #5f6e2f;
   --locked: #6f665d;
   --border: #d9cdb4;
+  --border-subtle: rgba(36, 30, 26, 0.1);
+  --border-strong: rgba(36, 30, 26, 0.18);
   --surface: #ffffff;
+  --surface-muted: #faf4e6;
+  --surface-input: #fbf7ee;
   --skipped-bg: #ede7f3;
 
   /* Aliases semânticos */
-  --available: var(--purple);
+  --available: var(--orange);
   --gap: var(--purple);
   --danger: var(--ink);
+
+  /* Elevação quente sutil */
+  --shadow-sheet: 0 1px 2px rgba(36, 30, 26, 0.05), 0 8px 24px rgba(36, 30, 26, 0.05);
+  --shadow-popover: 0 4px 12px rgba(36, 30, 26, 0.08), 0 16px 32px rgba(36, 30, 26, 0.08);
+
+  /* Curvas de movimento (ease-out forte para UI responsiva) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
 @theme inline {
@@ -42,6 +54,8 @@
   --color-borda: var(--border);
   --color-surface: var(--surface);
   --color-superficie: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-surface-input: var(--surface-input);
   --color-skipped-bg: var(--skipped-bg);
   --color-available: var(--available);
   --color-gap: var(--gap);
@@ -54,6 +68,19 @@ body {
   font-family: var(--font-sans), "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 15px;
   line-height: 1.5;
+  text-rendering: optimizeLegibility;
+}
+
+/* Seleção de texto com marca-texto laranja e tinta */
+::selection {
+  background-color: var(--orange);
+  color: var(--ink);
+}
+
+/* Scrollbar discreta no tom do papel */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
 }
 
 /* Tipografia de letreiro: Alfa Slab One só possui peso 400 (nunca usar negrito). */
@@ -63,9 +90,33 @@ body {
   font-weight: 400;
 }
 
+/* Tipografia editorial para cabeçalhos de seção, projetos e painéis (Source Serif 4). */
+.font-editorial {
+  font-family: var(--font-serif), "Source Serif 4", Georgia, "Times New Roman", serif;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
 /* Tipografia de leitura longa e manuscrito: Source Serif 4. */
 .font-serif-academic {
   font-family: var(--font-serif), "Source Serif 4", Georgia, "Times New Roman", serif;
+}
+
+/* Números alinhados em contadores, prazos, métricas e tabelas. */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Superfícies padronizadas de elevação */
+.sheet-elevated {
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sheet);
+}
+
+.panel-recessed {
+  background-color: var(--surface-muted);
+  border: 1px solid var(--border-subtle);
 }
 
 /* Marca-texto do trecho em trabalho ou evidência: fundo laranja com texto tinta (5,52:1). */
@@ -81,4 +132,16 @@ mark,
 :focus-visible {
   outline: 2px solid var(--purple);
   outline-offset: 2px;
+}
+
+/* Respeito integral à preferência de movimento reduzido */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

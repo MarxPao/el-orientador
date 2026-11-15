@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { api, GateAttempt, GateTurnResult, ProgressNode } from "@/lib/api";
-import { AdvisorBubble, AlertBanner, Button, StudentCard } from "@/components/ui";
+import { AdvisorBubble, AlertBanner, Button, CloseIcon, StudentCard } from "@/components/ui";
 
 type Message = {
   role: "user" | "assistant";
@@ -12,11 +12,13 @@ type Message = {
 export function GateDialog({
   projectId,
   node,
+  initialShowSkip = false,
   onClose,
   onComplete,
 }: {
   projectId: string;
   node: ProgressNode;
+  initialShowSkip?: boolean;
   onClose: () => void;
   onComplete: () => void;
 }) {
@@ -27,7 +29,7 @@ export function GateDialog({
   const [result, setResult] = useState<GateTurnResult | null>(null);
 
   // Skip warning state
-  const [showSkipConfirm, setShowSkipConfirm] = useState(false);
+  const [showSkipConfirm, setShowSkipConfirm] = useState(initialShowSkip);
   const [skipReason, setSkipReason] = useState("");
 
   useEffect(() => {
@@ -124,33 +126,33 @@ export function GateDialog({
   const isCompleted = result?.done && (result.outcome === "liberar" || result.outcome === "pular");
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/55 backdrop-blur-[2px] p-4">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="gate-modal-title"
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-[16px] border border-borda bg-paper shadow-lg"
+        className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-[16px] border border-[var(--border-subtle)] bg-paper shadow-[var(--shadow-popover)]"
       >
         {/* Modal Header */}
-        <div className="flex items-start justify-between border-b border-borda p-6">
+        <div className="flex items-start justify-between border-b border-[var(--border-subtle)] p-6">
           <div>
             <div className="flex items-center gap-3">
-              <span className="rounded-[6px] bg-skipped-bg px-2.5 py-0.5 text-[13px] font-bold uppercase tracking-wider text-purple">
+              <span className="rounded-[6px] bg-skipped-bg px-2.5 py-0.5 text-[12px] font-bold uppercase tracking-wider text-purple">
                 Orientação Socrática
               </span>
-              <span className="text-[14px] text-locked">{node.typical_time}</span>
+              <span className="text-[14px] text-locked tabular-nums">{node.typical_time}</span>
             </div>
-            <h2 id="gate-modal-title" className="mt-2 font-display text-2xl text-ink">
+            <h2 id="gate-modal-title" className="mt-2 font-editorial text-2xl text-ink">
               {node.title}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px] text-ink hover:bg-borda/40 text-lg cursor-pointer"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px] text-locked hover:bg-borda/40 hover:text-ink transition-[background-color,color,transform] duration-150 active:scale-[0.97] cursor-pointer"
             aria-label="Fechar"
           >
-            ✕
+            <CloseIcon className="h-5 w-5" />
           </button>
         </div>
 
@@ -183,16 +185,16 @@ export function GateDialog({
               <div className="mb-2 text-[13px] font-bold uppercase tracking-wider text-done">
                 Avaliação da Etapa ({result.outcome === "liberar" ? "Aprovado" : "Em revisão"})
               </div>
-              <div className="grid grid-cols-3 gap-3 text-center">
-                <div className="rounded-[8px] border border-borda bg-paper p-2.5">
+              <div className="grid grid-cols-3 gap-3 text-center tabular-nums">
+                <div className="rounded-[8px] border border-[var(--border-subtle)] bg-paper p-2.5">
                   <div className="text-[13px] font-bold uppercase text-locked">Clareza</div>
                   <div className="text-lg font-bold text-ink">{result.rubric_scores.clareza ?? "-"}/2</div>
                 </div>
-                <div className="rounded-[8px] border border-borda bg-paper p-2.5">
+                <div className="rounded-[8px] border border-[var(--border-subtle)] bg-paper p-2.5">
                   <div className="text-[13px] font-bold uppercase text-locked">Justificativa</div>
                   <div className="text-lg font-bold text-ink">{result.rubric_scores.justificativa ?? "-"}/2</div>
                 </div>
-                <div className="rounded-[8px] border border-borda bg-paper p-2.5">
+                <div className="rounded-[8px] border border-[var(--border-subtle)] bg-paper p-2.5">
                   <div className="text-[13px] font-bold uppercase text-locked">Coerência</div>
                   <div className="text-lg font-bold text-ink">{result.rubric_scores.coerencia ?? "-"}/2</div>
                 </div>

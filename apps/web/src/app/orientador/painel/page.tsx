@@ -15,7 +15,7 @@ import {
   WORK_LABELS,
 } from "@/lib/api";
 import { AppHeader } from "@/components/app-header";
-import { AlertBanner, Button } from "@/components/ui";
+import { AlertBanner, AlertIcon, Button } from "@/components/ui";
 
 function RiskBadge({ level, label }: { level: CohortStudentOverview["schedule"]["risk_level"]; label: string }) {
   if (level === "overdue") {
@@ -28,7 +28,7 @@ function RiskBadge({ level, label }: { level: CohortStudentOverview["schedule"][
   }
   if (level === "critical") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-[6px] border border-orange/40 bg-orange/15 px-2 py-0.5 text-[12px] font-semibold text-orange">
+      <span className="inline-flex items-center gap-1 rounded-[6px] border border-orange/40 bg-orange/15 px-2 py-0.5 text-[12px] font-semibold text-[#9A4205]">
         <span className="h-1.5 w-1.5 rounded-full bg-orange" />
         {label}
       </span>
@@ -51,7 +51,7 @@ function RiskBadge({ level, label }: { level: CohortStudentOverview["schedule"][
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-[6px] border border-borda bg-card px-2 py-0.5 text-[12px] text-locked">
+    <span className="inline-flex items-center gap-1 rounded-[6px] border border-borda bg-superficie px-2 py-0.5 text-[12px] text-locked">
       {label}
     </span>
   );
@@ -102,8 +102,33 @@ export default function AdvisorCohortDashboardPage() {
   }, [leave, router]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    if (!getToken()) {
+      router.replace("/entrar");
+      return;
+    }
+    let cancelled = false;
+    getCohortSummary()
+      .then((res) => {
+        if (!cancelled) {
+          setData(res);
+          setError(null);
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 401) {
+          leave();
+          return;
+        }
+        setError(err instanceof Error ? err.message : "Erro ao carregar painel da turma.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [leave, router]);
 
   async function handleExport(format: "csv" | "markdown") {
     try {
@@ -245,36 +270,36 @@ export default function AdvisorCohortDashboardPage() {
               </div>
             </div>
 
-            <div className="rounded-[14px] border border-borda bg-superficie p-4 flex flex-col justify-between">
+            <div className="sheet-elevated rounded-[14px] p-4 flex flex-col justify-between">
               <span className="text-[12px] font-medium uppercase tracking-wider text-locked">Média de Conclusão</span>
               <div className="mt-2 flex items-baseline gap-2">
-                <span className="font-display text-3xl text-purple">{data.metrics.average_progress}%</span>
+                <span className="font-editorial font-bold text-3xl tabular-nums text-purple">{data.metrics.average_progress}%</span>
                 <span className="text-[13px] text-locked">da árvore</span>
               </div>
             </div>
 
-            <div className="rounded-[14px] border border-borda bg-superficie p-4 flex flex-col justify-between">
+            <div className="sheet-elevated rounded-[14px] p-4 flex flex-col justify-between">
               <span className="text-[12px] font-medium uppercase tracking-wider text-locked">Em Risco de Prazo</span>
               <div className="mt-2 flex items-baseline gap-2">
-                <span className={`font-display text-3xl ${data.metrics.at_risk_count > 0 ? "text-orange" : "text-done"}`}>
+                <span className={`font-editorial font-bold text-3xl tabular-nums ${data.metrics.at_risk_count > 0 ? "text-[#9A4205]" : "text-done"}`}>
                   {data.metrics.at_risk_count}
                 </span>
                 <span className="text-[13px] text-locked">urgentes / atrasados</span>
               </div>
             </div>
 
-            <div className="rounded-[14px] border border-borda bg-superficie p-4 flex flex-col justify-between">
+            <div className="sheet-elevated rounded-[14px] p-4 flex flex-col justify-between">
               <span className="text-[12px] font-medium uppercase tracking-wider text-locked">Etapas Puladas (Aviso)</span>
               <div className="mt-2 flex items-baseline gap-2">
-                <span className="font-display text-3xl text-ink">{data.metrics.total_skipped_steps}</span>
+                <span className="font-editorial font-bold text-3xl tabular-nums text-ink">{data.metrics.total_skipped_steps}</span>
                 <span className="text-[13px] text-locked">com justificativa</span>
               </div>
             </div>
 
-            <div className="rounded-[14px] border border-borda bg-superficie p-4 flex flex-col justify-between col-span-2 lg:col-span-1">
+            <div className="sheet-elevated rounded-[14px] p-4 flex flex-col justify-between col-span-2 lg:col-span-1">
               <span className="text-[12px] font-medium uppercase tracking-wider text-locked">Comentários Pendentes</span>
               <div className="mt-2 flex items-baseline gap-2">
-                <span className="font-display text-3xl text-ink">{data.metrics.total_unresolved_comments}</span>
+                <span className="font-editorial font-bold text-3xl tabular-nums text-ink">{data.metrics.total_unresolved_comments}</span>
                 <span className="text-[13px] text-locked">sem resolução</span>
               </div>
             </div>
@@ -431,7 +456,7 @@ export default function AdvisorCohortDashboardPage() {
                     {s.progress.skipped_steps.length > 0 && (
                       <div className="rounded-[10px] border border-orange/40 bg-orange/10 p-3.5 space-y-2 text-[13px]">
                         <div className="flex items-center gap-2 font-semibold text-ink">
-                          <span className="text-orange font-bold">⚠</span>
+                          <AlertIcon className="h-4 w-4 text-[#9A4205] shrink-0" />
                           <span>{s.progress.skipped_steps.length} etapa(s) pulada(s) com aviso consciente do estudante:</span>
                         </div>
                         <ul className="space-y-1.5 pl-5 list-disc text-locked">
@@ -470,11 +495,11 @@ export default function AdvisorCohortDashboardPage() {
                           )}
                         </span>
                         {s.governance.unresolved_comments_count > 0 ? (
-                          <span className="text-orange font-semibold">
-                            💬 {s.governance.unresolved_comments_count} comentário(s) pendente(s)
+                          <span className="text-[#9A4205] font-semibold tabular-nums">
+                            {s.governance.unresolved_comments_count} comentário(s) pendente(s)
                           </span>
                         ) : (
-                          <span className="text-done font-medium">💬 Comentários em dia</span>
+                          <span className="text-done font-medium">Comentários em dia</span>
                         )}
                         {s.governance.banca_status === "indisponivel" ? (
                           <span className="border border-brand-red/30 bg-brand-red/10 text-brand-red rounded-[6px] px-2 py-0.5 text-[11px] font-semibold">
