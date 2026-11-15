@@ -1,15 +1,15 @@
 import { Suspense } from "react";
-import TreeView from "./tree-view";
+import { ArvoreTabsClient } from "./arvore-tabs-client";
 
-async function TreeRoute({ params }: { params: Promise<{ id: string }> }) {
+async function ArvoreRoute({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return <TreeView id={id} />;
+  return <ArvoreTabsClient id={id} />;
 }
 
 export default function ArvorePage({ params }: { params: Promise<{ id: string }> }) {
   return (
-    <Suspense fallback={<main className="p-8 text-sm">Carregando árvore de progresso…</main>}>
-      <TreeRoute params={params} />
+    <Suspense fallback={<main className="p-8 text-sm text-locked">Carregando…</main>}>
+      <ArvoreRoute params={params} />
     </Suspense>
   );
 }

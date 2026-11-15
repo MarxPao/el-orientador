@@ -1420,3 +1420,63 @@ export async function patchContractItem(
     body: { state, user_input: userInput ?? null },
   });
 }
+
+// ── Concept Tree (Sprint 9) ────────────────────────────────────────────────────
+
+export type ConceptState = "understood" | "available" | "locked" | "skipped" | "needs_review";
+
+export type Concept = {
+  id: string;
+  label: string;
+  state: ConceptState;
+  tier: number;
+  branch_id: string | null;
+  requires_gate: boolean;
+  created_by: string;
+  n_claims: number;
+};
+
+export type ConceptBranch = {
+  id: string;
+  kind: "theme" | "method";
+  label: string;
+  position: number;
+  central_concept_id: string | null;
+};
+
+export type ConceptPrerequisite = {
+  id: string;
+  concept_id: string;
+  requires_concept_id: string;
+  status: "confirmed" | "suggested" | "rejected";
+  created_by: string;
+  evidence_claim_id: string | null;
+};
+
+export type SearchPoint = {
+  id: string;
+  term: string;
+  status: "open" | "resolved" | "dismissed";
+  origin: string;
+  branch_id: string | null;
+};
+
+export type ConceptSectionPath = {
+  section_id: string;
+  title: string;
+  parent_id: string | null;
+  position: number;
+  direct_concept_ids: string[];
+  path_concept_ids: string[];
+  understood: number;
+  total: number;
+};
+
+export type ConceptTreeData = {
+  branches: ConceptBranch[];
+  concepts: Concept[];
+  prerequisites: ConceptPrerequisite[];
+  search_points: SearchPoint[];
+  sections: ConceptSectionPath[];
+  counts: { understood: number; available: number; locked: number; skipped: number; needs_review: number };
+};

@@ -13,6 +13,7 @@ import {
   type Node,
   type NodeProps,
 } from "@xyflow/react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -253,11 +254,33 @@ export default function TreeView({ id }: { id: string }) {
         <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
           <div>
             <h1 className="font-editorial text-[30px] sm:text-[36px] text-ink leading-tight">
-              Árvore de progresso
+              Roteiro e prazos
             </h1>
             <p className="mt-1 text-[15px] text-locked">
               {tree?.template_title ?? "Plano Acadêmico"}
             </p>
+            {/* Tab switcher */}
+            <div
+              role="tablist"
+              aria-label="Visão da árvore"
+              className="mt-3 inline-flex border border-[var(--border)] rounded-[10px] p-[3px] bg-surface-muted"
+            >
+              <Link
+                role="tab"
+                aria-selected="false"
+                href="?view=conceitos"
+                className="rounded-[7px] px-4 h-[38px] text-[14px] text-locked inline-flex items-center"
+              >
+                Conceitos
+              </Link>
+              <span
+                role="tab"
+                aria-selected="true"
+                className="rounded-[7px] px-4 h-[38px] font-medium text-[14px] bg-surface text-ink shadow-[0_1px_2px_rgba(36,30,26,.08)] inline-flex items-center"
+              >
+                Roteiro e prazos
+              </span>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 tabular-nums">

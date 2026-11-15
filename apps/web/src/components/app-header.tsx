@@ -30,7 +30,7 @@ export function AppHeader({ projectId, projectTitle, onLeave }: AppHeaderProps) 
 
   const navItems = projectId
     ? [
-        { label: "Árvore", fullLabel: "Árvore de progresso", href: `/projetos/${projectId}/arvore` },
+        { label: "Árvore", fullLabel: "Árvore", href: `/projetos/${projectId}/arvore` },
         { label: "Mapa", fullLabel: "Mapa de conhecimento", href: `/projetos/${projectId}/mapa` },
         { label: "Referências", fullLabel: "Referências", href: `/projetos/${projectId}/referencias` },
         { label: "Editor", fullLabel: "Editor", href: `/projetos/${projectId}/editor` },

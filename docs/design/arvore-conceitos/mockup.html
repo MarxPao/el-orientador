@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Árvore de conceitos — mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#f6eedc;--ink:#241e1a;--brand-red:#b3261e;--orange:#e8761e;--purple:#4b2a7b;
+  --done:#5f6e2f;--locked:#6f665d;--border:#d9cdb4;--border-subtle:rgba(36,30,26,.1);
+  --border-strong:rgba(36,30,26,.18);--surface:#fff;--surface-muted:#faf4e6;--skipped-bg:#ede7f3;
+  --shadow-sheet:0 1px 2px rgba(36,30,26,.05),0 8px 24px rgba(36,30,26,.05);
+  --serif:"Source Serif 4",Georgia,serif;--sans:"DM Sans",system-ui,sans-serif;--display:"Alfa Slab One",Georgia,serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 var(--sans)}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--purple);outline-offset:2px}
+.artboard-label{font:500 13px var(--sans);color:var(--locked);margin:32px 32px 8px;letter-spacing:.02em}
+
+.header{height:68px;display:flex;align-items:center;gap:24px;padding:0 32px;border-bottom:1px solid var(--border-subtle)}
+.logo{font:400 22px var(--display);color:var(--brand-red);letter-spacing:.01em;border-bottom:3px solid var(--orange);line-height:1.1;padding-bottom:1px}
+.nav{display:flex;gap:4px;margin-left:auto;align-items:center}
+.nav a{padding:10px 12px;border-radius:8px;color:var(--purple);text-decoration:none;font-size:14px;min-height:44px;display:flex;align-items:center}
+.nav a.on{background:var(--purple);color:var(--paper)}
+.nav .sep{width:1px;height:20px;background:var(--border);margin:0 6px}
+
+.page{padding:24px 32px 40px}
+.head{display:flex;align-items:flex-end;gap:24px;padding-bottom:20px;border-bottom:1px solid var(--border-subtle)}
+.head h1{font:600 32px/1.15 var(--serif);letter-spacing:-.02em;margin:0;max-width:30ch}
+.head .sub{color:var(--locked);margin:6px 0 14px}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:10px;padding:3px;background:var(--surface-muted)}
+.seg button{border:0;background:transparent;padding:0 16px;min-height:38px;border-radius:7px;cursor:pointer;color:var(--locked)}
+.seg button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(36,30,26,.08);font-weight:500}
+.counts{margin-left:auto;display:flex;gap:18px;font-size:14px;color:var(--locked)}
+.counts span{display:flex;align-items:center;gap:7px;white-space:nowrap}
+.counts b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+
+.work{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px;margin-top:20px;align-items:start}
+.canvas-wrap{background:var(--surface-muted);border:1px solid var(--border-subtle);border-radius:12px}
+.toolbar{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border-subtle)}
+.legend{display:flex;gap:16px;font-size:13px;color:var(--locked);flex-wrap:wrap}
+.legend span{display:flex;align-items:center;gap:6px}
+.sw{width:18px;height:12px;border-radius:3px;display:inline-block}
+.btn2{margin-left:auto;border:1px solid var(--purple);color:var(--purple);background:transparent;border-radius:10px;min-height:44px;padding:0 14px;cursor:pointer;display:flex;align-items:center;gap:6px;font-weight:500;font-size:14px}
+.btn3{border:0;background:transparent;color:var(--purple);min-height:44px;padding:0 8px;cursor:pointer;font-size:14px;text-decoration:underline;text-underline-offset:3px}
+
+.canvas{position:relative;height:536px;margin:0 24px}
+.canvas svg.edges{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.plaque{position:absolute;top:18px;width:300px;display:flex;align-items:center;gap:10px}
+.plaque::before,.plaque::after{content:"";flex:1;height:1px;background:var(--border)}
+.plaque .t{font:600 16px var(--serif);white-space:nowrap}
+.plaque .k{font-size:12px;color:var(--locked);border:1px solid var(--border);border-radius:999px;padding:1px 8px;background:var(--paper)}
+
+.node{position:absolute;width:136px;min-height:52px;padding:8px 26px 8px 11px;border-radius:8px;text-align:left;cursor:pointer;font:500 14px/1.25 var(--sans);display:flex;align-items:center;background:var(--surface);border:1px solid var(--border-strong);transition:transform .15s cubic-bezier(.23,1,.32,1)}
+.node:hover{transform:translateY(-1px)}
+.node .ic{position:absolute;right:7px;top:7px;width:14px;height:14px}
+.node.done{border:1.5px solid var(--done)}
+.node.done .ic{color:var(--done)}
+.node.avail{background:var(--orange);border:1.5px solid var(--ink)}
+.node.lock{background:transparent;border:1.5px dashed var(--locked);color:var(--locked)}
+.node.search{background:transparent;border:1.5px dotted var(--purple);color:var(--purple);font-style:italic;font-family:var(--serif);font-weight:400;font-size:15px}
+.node.central{width:168px;min-height:64px;font:600 15px/1.2 var(--serif);flex-direction:column;align-items:flex-start;justify-content:center;gap:3px}
+.node.central::after{content:"conceito central";font:400 12px var(--sans);color:var(--locked)}
+.node.sel{outline:2px solid var(--purple);outline-offset:3px}
+
+.band{position:absolute;left:0;right:0;top:356px;display:flex;align-items:center;gap:12px}
+.band::after{content:"";flex:1;height:1px;background:var(--border)}
+.band span{font:600 13px var(--sans);color:var(--ink);letter-spacing:.04em;text-transform:uppercase;background:var(--surface-muted);padding:2px 6px 2px 0}
+.band small{font-size:13px;color:var(--locked);background:var(--surface-muted);padding:2px 6px;margin-left:auto;order:2}
+.sect{position:absolute;width:248px;min-height:72px;background:var(--surface);border:1px solid var(--border-strong);border-radius:6px;padding:11px 30px 11px 14px;box-shadow:var(--shadow-sheet);cursor:pointer;text-align:left;clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%)}
+.sect::before{content:"";position:absolute;right:0;top:0;width:18px;height:18px;background:var(--border);clip-path:polygon(0 0,0 100%,100% 100%)}
+.sect .n{font:600 15px/1.25 var(--serif);display:block}
+.sect .m{font-size:13px;color:var(--locked);font-variant-numeric:tabular-nums;display:block;margin-top:4px}
+.sect.hl{border:2px solid var(--purple)}
+
+.panel{background:var(--surface);border:1px solid var(--border-subtle);box-shadow:var(--shadow-sheet);border-radius:12px;padding:22px 22px 24px;position:sticky;top:16px}
+.crumb{font-size:13px;color:var(--locked)}
+.panel h2{font:600 28px/1.1 var(--serif);letter-spacing:-.02em;margin:6px 0 10px}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;border-radius:999px;padding:3px 10px 3px 8px}
+.chip.avail{background:var(--orange);color:var(--ink)}
+.h3{font:600 13px var(--sans);letter-spacing:.04em;text-transform:uppercase;margin:22px 0 10px;color:var(--ink)}
+.quote{font:400 16px/1.55 var(--serif);margin:0;padding:12px 14px;background:var(--surface-muted);border-left:3px solid var(--orange);border-radius:0}
+.quote mark{background:var(--orange);color:var(--ink);padding:0 .2em;border-radius:2px}
+.src{font-size:13px;color:var(--locked);margin:6px 0 12px;display:flex;justify-content:space-between}
+.src a{color:var(--purple)}
+.rel{list-style:none;padding:0;margin:0;font-size:14px}
+.rel li{display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--border-subtle)}
+.rel li:first-child{border-top:0}
+.rel .st{margin-left:auto;font-size:13px;color:var(--locked)}
+.btn1{width:100%;min-height:52px;border:0;border-radius:10px;background:var(--purple);color:var(--paper);font-weight:500;font-size:15px;cursor:pointer;margin-top:22px}
+.btn2w{width:100%;min-height:44px;border:1px solid var(--purple);border-radius:10px;background:transparent;color:var(--purple);font-weight:500;cursor:pointer;margin-top:10px}
+.note{font-size:13px;color:var(--locked);margin:10px 0 0}
+
+/* mobile */
+.phones{display:flex;gap:40px;padding:0 32px 48px;flex-wrap:wrap}
+.phone{width:390px;border:1px solid var(--border);border-radius:24px;overflow:hidden;background:var(--paper)}
+.phone .ph{height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid var(--border-subtle)}
+.phone .ph .logo{font-size:17px}
+.menu{width:44px;height:44px;display:grid;place-items:center;border:0;background:transparent}
+.phone .body{padding:16px}
+.phone h1{font:600 22px/1.2 var(--serif);letter-spacing:-.02em;margin:0 0 4px}
+.phone .seg{display:flex;margin:12px 0 16px}.phone .seg button{flex:1}
+.next{background:var(--surface);border:1px solid var(--border-subtle);border-radius:12px;padding:14px;box-shadow:var(--shadow-sheet)}
+.next .lbl{font-size:13px;color:var(--locked)}
+.next .c{font:600 19px var(--serif);margin:2px 0 4px}
+.group{margin-top:16px;border-top:1px solid var(--border)}
+.gh{display:flex;align-items:center;gap:8px;min-height:52px;width:100%;border:0;background:transparent;text-align:left;padding:0;cursor:pointer}
+.gh .n{font:600 16px var(--serif)}
+.gh .m{margin-left:auto;font-size:13px;color:var(--locked);font-variant-numeric:tabular-nums}
+.steps{list-style:none;margin:0 0 8px;padding:0 0 0 6px}
+.steps li{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;position:relative;padding-left:22px}
+.steps li::before{content:"";position:absolute;left:6px;top:0;bottom:0;width:1px;background:var(--border)}
+.steps li:first-child::before{top:50%}.steps li:last-child::before{bottom:50%}
+.steps .dot{position:absolute;left:0;width:13px;height:13px;border-radius:50%;background:var(--paper)}
+.steps .done .dot{background:var(--done)}
+.steps .avail .dot{background:var(--orange);border:1.5px solid var(--ink)}
+.steps .lock .dot{border:1.5px dashed var(--locked)}
+.steps .lock{color:var(--locked)}
+.steps .tag{margin-left:auto;font-size:12px;color:var(--locked)}
+.steps .avail .tag{color:var(--ink);background:var(--orange);border-radius:999px;padding:1px 8px}
+.empty{background:var(--surface);border:1px solid var(--border-subtle);border-radius:12px;padding:16px;margin-top:4px}
+.empty p{margin:0 0 10px;font-size:15px}
+.sp{display:flex;align-items:center;gap:8px;min-height:44px;border:1.5px dotted var(--purple);border-radius:8px;padding:0 12px;margin-top:8px;color:var(--purple);font:italic 400 15px var(--serif)}
+.sp small{margin-left:auto;font:400 13px var(--sans);text-decoration:underline;text-underline-offset:3px;font-style:normal}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-check" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.25" fill="currentColor"/><path d="M4.8 8.3l2.1 2.1 4.3-4.6" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.5 7V5.2a2.5 2.5 0 015 0V7" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+  <symbol id="i-dot" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2.6" fill="currentColor"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.4 10.4L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+</svg>
+
+<div class="artboard-label">Desktop · 1440 px · Dados ilustrativos</div>
+<header class="header">
+  <div class="logo">EL ORIENTADOR</div>
+  <nav class="nav" aria-label="Seções do projeto">
+    <a href="#" class="on" aria-current="page">Árvore</a>
+    <a href="#">Mapa de conhecimento</a><a href="#">Referências</a><a href="#">Editor</a><a href="#">Defesa</a><a href="#">Relatório</a>
+    <span class="sep"></span><a href="#">Todos os projetos</a><a href="#">Sair</a>
+  </nav>
+</header>
+
+<main class="page">
+  <div class="head">
+    <div>
+      <h1>Desigualdade escolar e capital cultural no ensino médio público</h1>
+      <p class="sub">Trabalho de Conclusão de Curso (TCC)</p>
+      <div class="seg" role="tablist" aria-label="Visão da árvore">
+        <button role="tab" aria-selected="true" class="on">Conceitos</button>
+        <button role="tab" aria-selected="false">Roteiro e prazos</button>
+      </div>
+    </div>
+    <div class="counts" aria-label="Resumo">
+      <span><svg width="14" height="14" style="color:var(--done)"><use href="#i-check"/></svg><b>5</b> compreendidos</span>
+      <span><svg width="14" height="14"><use href="#i-dot"/></svg><b>3</b> disponíveis</span>
+      <span><svg width="14" height="14"><use href="#i-lock"/></svg><b>4</b> bloqueados</span>
+      <span style="color:var(--purple)"><svg width="14" height="14"><use href="#i-search"/></svg><b style="color:var(--purple)">1</b> ponto de busca</span>
+    </div>
+  </div>
+
+  <div class="work">
+    <section class="canvas-wrap" aria-label="Árvore de conceitos">
+      <div class="toolbar">
+        <div class="legend">
+          <span><i class="sw" style="border:1.5px solid var(--done);background:#fff"></i>Compreendido</span>
+          <span><i class="sw" style="background:var(--orange);border:1.5px solid var(--ink)"></i>Disponível</span>
+          <span><i class="sw" style="border:1.5px dashed var(--locked)"></i>Bloqueado</span>
+          <span><i class="sw" style="border:1.5px dotted var(--purple)"></i>Ponto de busca</span>
+          <span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" stroke="var(--purple)" stroke-width="1.5" stroke-dasharray="4 3"/></svg>Ligação sugerida</span>
+        </div>
+        <button class="btn2"><svg width="14" height="14" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Adicionar conceito</button>
+        <button class="btn3">Ver como lista</button>
+      </div>
+
+      <div class="canvas" id="canvas">
+        <svg class="edges" id="edges"></svg>
+
+        <div class="plaque" style="left:0"><span class="t">Capital cultural</span><span class="k">Tema</span></div>
+        <div class="plaque" style="left:312px"><span class="t">Avaliação em larga escala</span><span class="k">Tema</span></div>
+        <div class="plaque" style="left:624px"><span class="t">Método</span><span class="k">Fixo</span></div>
+
+        <button class="node done"  id="cs"   style="left:7px;top:70px">Classe social<svg class="ic"><use href="#i-check"/></svg></button>
+        <button class="node done"  id="rep"  style="left:157px;top:70px">Reprodução social<svg class="ic"><use href="#i-check"/></svg></button>
+        <button class="node done"  id="hab"  style="left:7px;top:170px">Habitus<svg class="ic"><use href="#i-check"/></svg></button>
+        <button class="node avail sel" id="campo" style="left:157px;top:170px" aria-pressed="true">Campo<svg class="ic"><use href="#i-dot"/></svg></button>
+        <button class="node lock central" id="cc" style="left:66px;top:272px">Capital cultural<svg class="ic"><use href="#i-lock"/></svg></button>
+
+        <button class="node done"  id="av"   style="left:394px;top:70px">Avaliação educacional<svg class="ic"><use href="#i-check"/></svg></button>
+        <button class="node avail" id="saeb" style="left:319px;top:170px">SAEB<svg class="ic"><use href="#i-dot"/></svg></button>
+        <button class="node search" id="prof" style="left:469px;top:170px">Proficiência<svg class="ic"><use href="#i-search"/></svg></button>
+        <button class="node lock central" id="des" style="left:378px;top:272px">Desempenho escolar<svg class="ic"><use href="#i-lock"/></svg></button>
+
+        <button class="node done"  id="qual" style="left:706px;top:70px">Pesquisa qualitativa<svg class="ic"><use href="#i-check"/></svg></button>
+        <button class="node avail" id="ent"  style="left:631px;top:170px">Entrevista semiestruturada<svg class="ic"><use href="#i-dot"/></svg></button>
+        <button class="node lock"  id="anc"  style="left:781px;top:170px">Análise de conteúdo<svg class="ic"><use href="#i-lock"/></svg></button>
+        <button class="node lock central" id="dm" style="left:690px;top:272px">Desenho metodológico<svg class="ic"><use href="#i-lock"/></svg></button>
+
+        <div class="band"><span>O que escrever</span><small>seções do manuscrito · sincronizadas com o editor</small></div>
+
+        <button class="sect hl" id="s21" style="left:26px;top:436px"><span class="n">2.1 Capital cultural e escola</span><span class="m">3 de 5 conceitos do caminho</span></button>
+        <button class="sect"    id="s22" style="left:338px;top:436px"><span class="n">2.2 Avaliação no ensino médio</span><span class="m">4 de 9 conceitos do caminho</span></button>
+        <button class="sect"    id="s3"  style="left:650px;top:436px"><span class="n">3 Metodologia</span><span class="m">1 de 4 conceitos do caminho</span></button>
+      </div>
+    </section>
+
+    <aside class="panel" aria-label="Detalhe do conceito">
+      <div class="crumb">Ramo Capital cultural</div>
+      <h2>Campo</h2>
+      <span class="chip avail"><svg width="14" height="14"><use href="#i-dot"/></svg>Disponível</span>
+
+      <div class="h3">Definição nas suas fontes</div>
+      <blockquote class="quote">“Um <mark>campo</mark> pode ser descrito como um espaço estruturado de posições, cujas propriedades dependem da posição que ocupam nesse espaço.”</blockquote>
+      <div class="src"><span>Silva (2019), p. 47 · trecho verificado</span><a href="#">Abrir PDF</a></div>
+      <blockquote class="quote">“A escola funciona como um <mark>campo</mark> em que diferentes capitais são valorizados de forma desigual.”</blockquote>
+      <div class="src"><span>Souza; Lima (2021), p. 112 · trecho verificado</span><a href="#">Abrir PDF</a></div>
+
+      <div class="h3">Requer</div>
+      <ul class="rel">
+        <li><svg width="14" height="14" style="color:var(--done)"><use href="#i-check"/></svg>Reprodução social<span class="st">Compreendido</span></li>
+      </ul>
+
+      <div class="h3">Necessário para</div>
+      <ul class="rel">
+        <li><svg width="14" height="14" style="color:var(--locked)"><use href="#i-lock"/></svg>Capital cultural<span class="st">Bloqueado</span></li>
+        <li><svg width="14" height="14" viewBox="0 0 16 16" style="color:var(--locked)"><path d="M3.5 1.5h6l3 3v10h-9z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>2.1 Capital cultural e escola<span class="st">Seção</span></li>
+        <li><svg width="14" height="14" viewBox="0 0 16 16" style="color:var(--locked)"><path d="M3.5 1.5h6l3 3v10h-9z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>2.2 Avaliação no ensino médio<span class="st">Seção</span></li>
+      </ul>
+
+      <button class="btn1">Marcar como compreendido</button>
+      <button class="btn2w">Explicar com minhas palavras</button>
+      <p class="note">Conceitos que uma seção exige diretamente pedem explicação. Toda marcação fica registrada no relatório ao orientador.</p>
+    </aside>
+  </div>
+</main>
+
+<div class="artboard-label">Celular · 390 px · lista por seção e estado inicial</div>
+<div class="phones">
+  <div class="phone">
+    <div class="ph"><div class="logo">EL ORIENTADOR</div><button class="menu" aria-label="Menu"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M3 6h14M3 10h14M3 14h14" stroke="#241e1a" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
+    <div class="body">
+      <h1>Desigualdade escolar e capital cultural no ensino médio público</h1>
+      <div class="seg" role="tablist"><button class="on" role="tab" aria-selected="true">Conceitos</button><button role="tab" aria-selected="false">Roteiro e prazos</button></div>
+      <div class="next"><div class="lbl">Próximo para compreender</div><div class="c">Campo</div><div style="font-size:14px;color:var(--locked)">Libera Capital cultural, que a seção 2.1 exige.</div></div>
+      <div class="group">
+        <button class="gh" aria-expanded="true"><span class="n">2.1 Capital cultural e escola</span><span class="m">3 de 5</span></button>
+        <ol class="steps">
+          <li class="done"><i class="dot"></i>Classe social<span class="tag">Compreendido</span></li>
+          <li class="done"><i class="dot"></i>Reprodução social<span class="tag">Compreendido</span></li>
+          <li class="done"><i class="dot"></i>Habitus<span class="tag">Compreendido</span></li>
+          <li class="avail"><i class="dot"></i>Campo<span class="tag">Disponível</span></li>
+          <li class="lock"><i class="dot"></i>Capital cultural<span class="tag">Bloqueado</span></li>
+        </ol>
+      </div>
+      <div class="group"><button class="gh" aria-expanded="false"><span class="n">2.2 Avaliação no ensino médio</span><span class="m">4 de 9</span></button></div>
+      <div class="group"><button class="gh" aria-expanded="false"><span class="n">3 Metodologia</span><span class="m">1 de 4</span></button></div>
+    </div>
+  </div>
+
+  <div class="phone">
+    <div class="ph"><div class="logo">EL ORIENTADOR</div><button class="menu" aria-label="Menu"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M3 6h14M3 10h14M3 14h14" stroke="#241e1a" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
+    <div class="body">
+      <h1>Desigualdade escolar e capital cultural no ensino médio público</h1>
+      <div class="seg" role="tablist"><button class="on" role="tab" aria-selected="true">Conceitos</button><button role="tab" aria-selected="false">Roteiro e prazos</button></div>
+      <div class="empty">
+        <p><strong>Nenhuma fonte sua define conceitos ainda.</strong></p>
+        <p style="color:var(--locked);font-size:14px">Os termos abaixo foram sugeridos pela IA a partir do tema. São pontos de busca, não conceitos: viram nós da árvore quando uma fonte sua os definir com trecho verificado.</p>
+        <div class="sp"><svg width="14" height="14"><use href="#i-search"/></svg>Capital cultural<small>Buscar</small></div>
+        <div class="sp"><svg width="14" height="14"><use href="#i-search"/></svg>Avaliação em larga escala<small>Buscar</small></div>
+        <div class="sp"><svg width="14" height="14"><use href="#i-search"/></svg>Reprodução social<small>Buscar</small></div>
+        <button class="btn1" style="margin-top:16px">Enviar primeira fonte</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const edges=[
+ ["cs","hab"],["rep","hab"],["rep","campo",1],["hab","cc"],["campo","cc",1],["cc","s21",1],["cc","s22",1],
+ ["av","saeb"],["av","prof","search"],["saeb","des"],["prof","des","sug"],["des","s22"],
+ ["qual","ent"],["qual","anc"],["ent","dm"],["anc","dm"],["dm","s3"]
+];
+function draw(){
+  const c=document.getElementById("canvas"),svg=document.getElementById("edges"),cb=c.getBoundingClientRect();
+  svg.innerHTML="";
+  const order=[...edges].sort((a,b)=>(a[2]===1)-(b[2]===1));
+  const into=t=>edges.filter(e=>e[1]===t).map(e=>e[0]).sort((p,q)=>document.getElementById(p).getBoundingClientRect().left-document.getElementById(q).getBoundingClientRect().left);
+  for(const [f,t,k] of order){
+    const a=document.getElementById(f).getBoundingClientRect(),b=document.getElementById(t).getBoundingClientRect();
+    const ins=t.startsWith("s")?into(t):[f],i=ins.indexOf(f),n=ins.length;
+    const x1=a.left+a.width/2-cb.left,y1=a.bottom-cb.top,y2=b.top-cb.top;
+    const x2=b.left-cb.left+b.width*(n===1?.5:.3+.4*i/(n-1));
+    const my=t.startsWith("s")?y2-30+i*14:Math.round(y1+(y2-y1)/2);
+    const p=document.createElementNS("http://www.w3.org/2000/svg","path");
+    p.setAttribute("d",`M${x1} ${y1} V${my} H${x2} V${y2}`);
+    p.setAttribute("fill","none");
+    if(k===1){p.setAttribute("stroke","#4b2a7b");p.setAttribute("stroke-width","2");}
+    else if(k==="sug"){p.setAttribute("stroke","#4b2a7b");p.setAttribute("stroke-width","1.5");p.setAttribute("stroke-dasharray","5 4");}
+    else if(k==="search"){p.setAttribute("stroke","#4b2a7b");p.setAttribute("stroke-width","1.2");p.setAttribute("stroke-dasharray","1.5 3");p.setAttribute("stroke-linecap","round");}
+    else{p.setAttribute("stroke","rgba(36,30,26,.32)");p.setAttribute("stroke-width","1.2");}
+    svg.appendChild(p);
+  }
+}
+document.fonts.ready.then(draw);addEventListener("resize",draw);
+</script>
+</body>
+</html>
