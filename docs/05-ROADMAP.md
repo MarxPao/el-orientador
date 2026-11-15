@@ -55,3 +55,25 @@ Objetivo: Expandir a interoperabilidade bibliográfica, suporte à oratória aca
 - [x] T7.3 Exportação em LaTeX (modelo Overleaf / abnTeX2) e Modelos Institucionais Avançados (capas ABNT, folhas de aprovação, sumário automático). Aceite: download de pacote .zip compilável no Overleaf.
 - [x] T7.4 Painel Multi-orientandos para Coordenação de Curso e Professores com turmas. Aceite: visualização agregada de entregas, etapas puladas e alertas de prazo para orientadores com múltiplos estudantes.
 
+## Sprint 9 — Árvore de Conceitos (Tech Tree)
+Objetivo: transformar a árvore de progresso linear num mapa de pré-requisitos de conceitos estilo tech tree, com pré-requisitos verificados por evidência e gate socrático por conceito.
+
+### Fase 1 — Dados e regras (backend)
+- [x] T9.1 `db/migrations/011_concept_tree.sql`: tabelas `tree_branches`, `concept_prerequisites`, `concept_mastery`, `search_points` e alteração de `gate_attempts`. Aceite: migration idempotente.
+- [x] T9.2 `services/pipeline/app/concept_tree.py`: regras puras (`compute_states`, `compute_tiers`, `assign_branches`, `ancestors`, `creates_cycle`, `assert_prerequisite_allowed`, `section_paths`, `gate_required_concepts`, `validate_mastery_change`, `count_states`, `match_search_points`, `normalize_term`). Sem testes até T9.3.
+- [x] T9.3 `tests/test_concept_tree.py`: testes de domínio (estados derivados, apenas `confirmed` bloqueia, ciclo recusado, IA sem trecho recusada, rejeitada não volta, tiers, ramos, caminho "3 de 5", gate obrigatório, pulo sem motivo) + testes de API. Aceite: suíte verde; nenhuma ligação de IA salva sem trecho verificado; só `confirmed` bloqueia; pulo sem motivo recusado.
+- [x] T9.4 `app/repo.py`: métodos `create_concept`, `get_claim`, `list/create/update/delete_branch`, `list/add/update_prerequisite`, `list/set/clear_mastery`, `list/add/update_search_point`. InMemoryRepo implementado; PostgresRepo aguarda `TEST_DATABASE_URL`.
+- [x] T9.5 `app/routers/concept_tree.py` registrado em `main.py`: GET `/concept-tree`, POST/PATCH/DELETE `/branches`, POST `/concepts`, POST/PATCH `/prerequisites`, PUT `/mastery`, POST/PATCH `/search-points`.
+
+### Fase 2 — IA com evidência
+- [ ] T9.6 `prompts/suggest_search_points.md` + `prompts/suggest_prerequisites.md` (trecho verificado). Aceite: avaliação do `docs/06-EVALUATION.md` passa.
+
+### Fase 3 — Gate por conceito
+- [ ] T9.7 Variante de `prompts/socratic_gate.md` para conceito individual. Aceite: tentativas gravadas em `gate_attempts.concept_id`.
+
+### Fase 4 — Tela
+- [ ] T9.8 `apps/web/src/features/concept-tree/`: canvas React Flow, painel, lista (celular). Rota `/projetos/[id]/arvore` com visões Conceitos / Roteiro e prazos. Aceite: primeiros testes Vitest de layout; alvos ≥ 44 px; teclado entre nós.
+
+### Fase 5 — Integração e documentação
+- [ ] T9.9 Editor: conceitos da seção com estado. Mapa: link "Ver na árvore". Relatório: compreendidos por gate vs marcados, pulos com motivo, ligações rejeitadas. Atualizar `RESUMO-PROJETO.md §6`, `04-UX-SPEC.md` e `DECISIONS.md`.
+

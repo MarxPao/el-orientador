@@ -131,6 +131,28 @@ class Repo(Protocol):
     def resolve_gap(self, gap_id: str, item_id: str) -> dict | None: ...
     def list_confirmation_events(self, item_id: str) -> list[dict]: ...
     def get_active_ai_rule(self, project_id: str) -> dict | None: ...
+    # ── Árvore de conceitos (Sprint 9) ──────────────────────────────────
+    def create_concept(self, project_id: str, label: str, created_by: str) -> dict: ...
+    def get_claim(self, claim_id: str) -> dict | None: ...
+    def list_branches(self, project_id: str) -> list[dict]: ...
+    def create_branch(self, project_id: str, kind: str, label: str, position: int,
+                      central_concept_id: str | None = None) -> dict: ...
+    def update_branch(self, project_id: str, branch_id: str, **fields) -> dict | None: ...
+    def delete_branch(self, project_id: str, branch_id: str) -> bool: ...
+    def list_prerequisites(self, project_id: str) -> list[dict]: ...
+    def add_prerequisite(self, project_id: str, concept_id: str, requires_concept_id: str,
+                         created_by: str, evidence_claim_id: str | None = None) -> dict: ...
+    def update_prerequisite(self, project_id: str, prereq_id: str,
+                            status: str, user_note: str | None = None) -> dict | None: ...
+    def list_mastery(self, project_id: str) -> list[dict]: ...
+    def set_mastery(self, project_id: str, concept_id: str, status: str,
+                    method: str, note: str | None = None) -> dict: ...
+    def clear_mastery(self, project_id: str, concept_id: str) -> bool: ...
+    def list_search_points(self, project_id: str) -> list[dict]: ...
+    def add_search_point(self, project_id: str, term: str, origin: str,
+                         branch_id: str | None = None,
+                         source_claim_id: str | None = None) -> dict: ...
+    def update_search_point(self, project_id: str, sp_id: str, **fields) -> dict | None: ...
 
 
 VERSION_MIN_INTERVAL_SECONDS = 300  # autosaves inside this window share one restore point
@@ -200,6 +222,12 @@ class InMemoryRepo:
         self.contract_items: list[dict] = []
         self.contract_gaps: list[dict] = []
         self.confirmation_events: list[dict] = []
+        # Árvore de conceitos (Sprint 9)
+        self.concept_created_by: dict[str, str] = {}
+        self.branches: list[dict] = []
+        self.prerequisites: list[dict] = []
+        self.mastery: dict[tuple[str, str], dict] = {}
+        self.search_points: list[dict] = []
 
     def get_document(self, document_id):
         return self.documents.get(document_id)
@@ -243,8 +271,110 @@ class InMemoryRepo:
         for (pid, _), cid in self.concepts.items():
             if pid == project_id:
                 n = sum(1 for c in self.list_project_claims(project_id) if c["concept_id"] == cid)
-                out.append({"id": cid, "label": self.concept_labels[cid], "n_claims": n})
+                out.append({"id": cid, "label": self.concept_labels[cid], "n_claims": n,
+                            "created_by": self.concept_created_by.get(cid, "ai")})
         return out
+
+    def create_concept(self, project_id, label, created_by):
+        normalized_key = label.strip().casefold()
+        key = (project_id, normalized_key)
+        if key in self.concepts:
+            cid = self.concepts[key]
+            return {"id": cid, "label": self.concept_labels[cid],
+                    "created_by": self.concept_created_by.get(cid, created_by), "n_claims": 0}
+        cid = str(uuid.uuid4())
+        self.concepts[key] = cid
+        self.concept_labels[cid] = label.strip()
+        self.concept_created_by[cid] = created_by
+        return {"id": cid, "label": label.strip(), "created_by": created_by, "n_claims": 0}
+
+    def get_claim(self, claim_id):
+        return next((c for c in self.claims if c["id"] == claim_id), None)
+
+    def list_branches(self, project_id):
+        return [b for b in self.branches if b["project_id"] == project_id]
+
+    def create_branch(self, project_id, kind, label, position, central_concept_id=None):
+        b = {"id": str(uuid.uuid4()), "project_id": project_id, "kind": kind, "label": label,
+             "position": position, "central_concept_id": central_concept_id,
+             "created_at": datetime.now(timezone.utc).isoformat()}
+        self.branches.append(b)
+        return b
+
+    def update_branch(self, project_id, branch_id, **fields):
+        b = next((x for x in self.branches if x["id"] == branch_id and x["project_id"] == project_id), None)
+        if not b:
+            return None
+        for k in {"label", "central_concept_id", "position"} & set(fields):
+            b[k] = fields[k]
+        return dict(b)
+
+    def delete_branch(self, project_id, branch_id):
+        before = len(self.branches)
+        self.branches = [b for b in self.branches
+                         if not (b["id"] == branch_id and b["project_id"] == project_id)]
+        return len(self.branches) < before
+
+    def list_prerequisites(self, project_id):
+        return [p for p in self.prerequisites if p["project_id"] == project_id]
+
+    def add_prerequisite(self, project_id, concept_id, requires_concept_id, created_by, evidence_claim_id=None):
+        p = {"id": str(uuid.uuid4()), "project_id": project_id, "concept_id": concept_id,
+             "requires_concept_id": requires_concept_id,
+             "status": "confirmed" if created_by == "user" else "suggested",
+             "created_by": created_by, "evidence_claim_id": evidence_claim_id,
+             "user_note": None, "created_at": datetime.now(timezone.utc).isoformat(), "decided_at": None}
+        self.prerequisites.append(p)
+        return p
+
+    def update_prerequisite(self, project_id, prereq_id, status, user_note=None):
+        p = next((x for x in self.prerequisites if x["id"] == prereq_id and x["project_id"] == project_id), None)
+        if not p:
+            return None
+        p["status"] = status
+        p["user_note"] = user_note
+        p["decided_at"] = datetime.now(timezone.utc).isoformat()
+        return dict(p)
+
+    def list_mastery(self, project_id):
+        return [dict(v) for (pid, _), v in self.mastery.items() if pid == project_id]
+
+    def set_mastery(self, project_id, concept_id, status, method, note=None):
+        m = {"project_id": project_id, "concept_id": concept_id, "status": status, "method": method,
+             "note": note, "updated_at": datetime.now(timezone.utc).isoformat()}
+        self.mastery[(project_id, concept_id)] = m
+        return dict(m)
+
+    def clear_mastery(self, project_id, concept_id):
+        key = (project_id, concept_id)
+        if key in self.mastery:
+            del self.mastery[key]
+            return True
+        return False
+
+    def list_search_points(self, project_id):
+        return [sp for sp in self.search_points if sp["project_id"] == project_id]
+
+    def add_search_point(self, project_id, term, origin, branch_id=None, source_claim_id=None):
+        from .concept_tree import normalize_term
+        norm = normalize_term(term)
+        existing = next((sp for sp in self.search_points
+                         if sp["project_id"] == project_id and normalize_term(sp["term"]) == norm), None)
+        if existing:
+            return existing
+        sp = {"id": str(uuid.uuid4()), "project_id": project_id, "term": term, "origin": origin,
+              "branch_id": branch_id, "source_claim_id": source_claim_id, "status": "open",
+              "resolved_concept_id": None, "created_at": datetime.now(timezone.utc).isoformat()}
+        self.search_points.append(sp)
+        return sp
+
+    def update_search_point(self, project_id, sp_id, **fields):
+        sp = next((x for x in self.search_points if x["id"] == sp_id and x["project_id"] == project_id), None)
+        if not sp:
+            return None
+        for k in {"status", "branch_id", "resolved_concept_id"} & set(fields):
+            sp[k] = fields[k]
+        return dict(sp)
 
     def get_edge_evidence(self, project_id, edge_id):
         edge = next((e for e in self.edges if e["id"] == edge_id and e["project_id"] == project_id), None)
