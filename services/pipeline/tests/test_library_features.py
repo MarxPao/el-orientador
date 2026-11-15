@@ -142,11 +142,8 @@ def test_import_citation_manual_and_doi_and_duplicates(env):
 def test_delete_document_removes_file_and_is_scoped(env):
     c, repo, h, pid, storage = env
     pdf = storage.parent / "x.pdf"
-    import pymupdf
-
-    d = pymupdf.open()
-    d.new_page().insert_text((72, 72), "Texto de teste. " * 30)
-    d.save(pdf)
+    from tests.helpers import make_pdf as _make_pdf
+    _make_pdf(pdf, ["Texto de teste. " * 30])
     r = c.post(f"/projects/{pid}/documents/upload", files={"file": ("x.pdf", pdf.read_bytes(), "application/pdf")},
                data={"title": "Meu PDF"}, headers=h)
     assert r.status_code == 201, r.text

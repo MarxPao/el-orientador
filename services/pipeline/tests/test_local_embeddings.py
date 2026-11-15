@@ -3,7 +3,6 @@ import os
 import sys
 from pathlib import Path
 
-import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
@@ -16,6 +15,7 @@ from app.llm_gateway import LLMUnavailable  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.repo import InMemoryRepo  # noqa: E402
 from app.search import tokens  # noqa: E402
+from tests.helpers import make_pdf as _make_pdf  # noqa: E402
 
 GROUPS = [{"evasao", "abandono", "desistencia"}, {"inflacao", "precos"}]
 
@@ -112,11 +112,7 @@ def test_model_name_identifies_the_vector_space(local):
 
 # ----------------------------------------------------------------------------- end to end, no LLM at all
 def _pdf(path: Path, pages: list[str]) -> bytes:
-    d = pymupdf.open()
-    for t in pages:
-        d.new_page().insert_textbox(pymupdf.Rect(50, 50, 545, 790), t, fontsize=11)
-    d.save(path)
-    return path.read_bytes()
+    return _make_pdf(path, pages)
 
 
 PAGES = [

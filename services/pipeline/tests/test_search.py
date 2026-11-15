@@ -7,7 +7,6 @@ import sys
 import urllib.error
 from pathlib import Path
 
-import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
@@ -21,6 +20,7 @@ from app.main import create_app  # noqa: E402
 from app.pipeline.llm_client import GeminiClient, LLMError  # noqa: E402
 from app.repo import InMemoryRepo  # noqa: E402
 from app.search import bm25_rank, chunk_pages, fold, rrf, snippet, tokens, tsquery  # noqa: E402
+from tests.helpers import make_pdf  # noqa: E402
 
 DSN = os.environ.get("TEST_DATABASE_URL")
 PG_OK = bool(DSN) and "test" in (DSN or "").rsplit("/", 1)[-1].split("?")[0].lower()
@@ -86,13 +86,6 @@ PAGES = [
 ]
 
 
-def make_pdf(path: Path, pages: list[str]) -> bytes:
-    doc = pymupdf.open()
-    for text in pages:
-        page = doc.new_page()
-        page.insert_textbox(pymupdf.Rect(50, 50, 545, 790), text, fontsize=11)
-    doc.save(path)
-    return path.read_bytes()
 
 
 def build(request, tmp_path, monkeypatch, llm):

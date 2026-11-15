@@ -4,10 +4,14 @@ Guarantees that compute_project_authorship strictly adheres to the signature exp
 across the application and immediately catches incompatible caller attempts (e.g. passing repo, project_id).
 """
 import inspect
+import sys
+from pathlib import Path
 from typing import Any
+
 import pytest
 
-from services.pipeline.app.authorship import compute_project_authorship
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from app.authorship import compute_project_authorship  # noqa: E402
 
 
 def test_compute_project_authorship_signature_contract():

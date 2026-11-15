@@ -4,7 +4,6 @@ import os
 import sys
 from pathlib import Path
 
-import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
@@ -15,6 +14,7 @@ from app import errors, repo as repo_mod, storage  # noqa: E402
 from app.jobs import InlineQueue  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.repo import InMemoryRepo  # noqa: E402
+from tests.helpers import make_pdf as _make_pdf  # noqa: E402
 
 DSN = os.environ.get("TEST_DATABASE_URL")
 PG_OK = bool(DSN) and "test" in (DSN or "").rsplit("/", 1)[-1].split("?")[0].lower()
@@ -76,10 +76,7 @@ def test_delete_only_removes_inside_files(tmp_path):
 
 # ----------------------------------------------------------------------------- API uses it
 def _pdf(path: Path) -> bytes:
-    d = pymupdf.open()
-    d.new_page().insert_textbox(pymupdf.Rect(50, 50, 545, 790), "Texto de teste sobre evasão escolar. " * 8)
-    d.save(path)
-    return path.read_bytes()
+    return _make_pdf(path, ["Texto de teste sobre evasão escolar. " * 8])
 
 
 def _env(tmp_path, repo=None):

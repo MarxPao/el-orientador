@@ -48,7 +48,7 @@ def fake_fetcher(url: str) -> dict:
 @pytest.fixture
 def client(tmp_path: Path):
     repo = InMemoryRepo()
-    app = create_app(repo=repo, fetch_json=fake_fetcher, storage_dir=tmp_path)
+    app = create_app(repo=repo, fetch_json=fake_fetcher, storage_dir=tmp_path, llm_factory=lambda: None)
     app.state.repo = repo
     return TestClient(app)
 

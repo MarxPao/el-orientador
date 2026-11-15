@@ -2,7 +2,6 @@ import os
 import sys
 from pathlib import Path
 
-import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
@@ -12,21 +11,11 @@ from app.jobs import InlineQueue, process_document  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.pipeline.llm_client import LLMError  # noqa: E402
 from app.repo import InMemoryRepo, UnverifiedClaim  # noqa: E402
+from tests.helpers import make_pdf  # noqa: E402
 
 REAL = "A aprendizagem significativa ocorre quando o novo conteúdo se ancora em conhecimentos prévios."
 FAKE = "Esta frase inventada nunca aparece em nenhuma página do documento analisado."
 BODY = (REAL + " ") * 3 + "Texto adicional de enchimento para passar do mínimo de caracteres do parser. " * 5
-
-
-def make_pdf(path: Path, pages: list[str]) -> bytes:
-    doc = pymupdf.open()
-    for text in pages:
-        page = doc.new_page()
-        if text:
-            page.insert_textbox(pymupdf.Rect(40, 40, 560, 800), text, fontsize=9)
-    doc.save(path)
-    doc.close()
-    return path.read_bytes()
 
 
 def claim(quote, page=1):
@@ -141,6 +130,7 @@ def test_claims_endpoint_is_scoped_to_owner(tmp_path):
 
 
 def test_untitled_upload_gets_title_authors_and_year_from_the_pdf(tmp_path):
+    pymupdf = pytest.importorskip("pymupdf", reason="layout-based metadata extraction requires pymupdf")
     path = tmp_path / "ref1.pdf"
     doc = pymupdf.open()
     page = doc.new_page()

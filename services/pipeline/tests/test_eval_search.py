@@ -3,13 +3,13 @@ import json
 import sys
 from pathlib import Path
 
-import pymupdf
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from app import eval_search as ev  # noqa: E402
 from app.search import tokens  # noqa: E402
+from tests.helpers import make_pdf  # noqa: E402
 
 GROUPS = [{"evasao", "abandono", "desistencia"}, {"inflacao", "precos", "carestia"}]
 
@@ -90,10 +90,7 @@ def test_cli_end_to_end_with_real_pdfs(tmp_path, monkeypatch, capsys):
     d = tmp_path / "livros"
     d.mkdir()
     for name, pages in BOOKS.items():
-        doc = pymupdf.open()
-        for t in pages:
-            doc.new_page().insert_textbox(pymupdf.Rect(50, 50, 545, 790), t, fontsize=11)
-        doc.save(d / name)
+        make_pdf(d / name, pages)
     q = tmp_path / "q.json"
     q.write_text(json.dumps([{"pdf": "a.pdf", "question": "entrevistas semiestruturadas", "pages": [1]}]))
     out = tmp_path / "r.json"

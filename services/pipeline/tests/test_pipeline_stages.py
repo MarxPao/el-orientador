@@ -3,7 +3,6 @@ import os
 import sys
 from pathlib import Path
 
-import pymupdf
 import pytest
 
 os.environ.setdefault("JWT_SECRET", "test-secret-with-enough-length-32bytes")
@@ -18,6 +17,7 @@ from app.jobs import (  # noqa: E402
 )
 from app.pipeline.llm_client import LLMError  # noqa: E402
 from app.repo import InMemoryRepo  # noqa: E402
+from tests.helpers import make_mixed_pdf as _make_mixed_pdf  # noqa: E402
 
 SENTENCE = "A aprendizagem significativa ocorre quando o novo conteúdo se ancora em conhecimentos prévios."
 NATIVE = (SENTENCE + " ") * 4
@@ -26,21 +26,7 @@ needs_ocr = pytest.mark.skipif(jobs.ocr_language() is None, reason="tesseract/te
 
 
 def make_mixed_pdf(path: Path, kinds: list[str]) -> Path:
-    """kinds: 'text' (native layer), 'scan' (image only, no text layer), 'blank'."""
-    out = pymupdf.open()
-    for kind in kinds:
-        page = out.new_page()
-        if kind == "text":
-            page.insert_textbox(pymupdf.Rect(40, 40, 560, 800), NATIVE, fontsize=11)
-        elif kind == "scan":
-            tmp = pymupdf.open()
-            tp = tmp.new_page()
-            tp.insert_textbox(pymupdf.Rect(40, 40, 560, 800), NATIVE, fontsize=16)
-            pix = tp.get_pixmap(dpi=200)
-            page.insert_image(page.rect, pixmap=pix)  # an image and no text layer: exactly a scan
-    out.save(path)
-    out.close()
-    return path
+    return _make_mixed_pdf(path, kinds, NATIVE)
 
 
 class OneClaimLLM:

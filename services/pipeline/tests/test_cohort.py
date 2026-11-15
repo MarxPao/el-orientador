@@ -1,18 +1,22 @@
 """Tests for Multi-Advisee Cohort Dashboard and Academic Coordination (T7.4)."""
-import pytest
+import sys
 from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
 
-from services.pipeline.app.cohort import (
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from app.cohort import (  # noqa: E402
     compute_cohort_dashboard,
     compute_student_overview,
     export_cohort_summary_csv,
     export_cohort_summary_markdown,
 )
-from services.pipeline.app.main import create_app
-from services.pipeline.app.repo import InMemoryRepo
-from services.pipeline.app.security import hash_password, create_token
-from services.pipeline.app.tree import initial_nodes, load_template
+from app.main import create_app  # noqa: E402
+from app.repo import InMemoryRepo  # noqa: E402
+from app.security import hash_password, create_token  # noqa: E402
+from app.tree import initial_nodes, load_template  # noqa: E402
 
 
 def _setup_test_cohort(repo: InMemoryRepo):
@@ -355,7 +359,7 @@ def test_cohort_authorship_failure_returns_indisponivel(monkeypatch):
     def _failing_authorship(*args, **kwargs):
         raise RuntimeError("Corrupted provenance database or AST error")
 
-    monkeypatch.setattr("services.pipeline.app.cohort.compute_project_authorship", _failing_authorship)
+    monkeypatch.setattr("app.cohort.compute_project_authorship", _failing_authorship)
 
     dashboard = compute_cohort_dashboard(repo, advisor["email"])
     assert len(dashboard["students"]) == 1

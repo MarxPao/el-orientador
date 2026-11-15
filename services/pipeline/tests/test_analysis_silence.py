@@ -1,11 +1,17 @@
 """Tests for integrity error handling and removal of silent fallbacks (Analysis, Sections, Repo)."""
+import os
+import sys
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
-from services.pipeline.app.export_docx import build_docx_manuscript
-from services.pipeline.app.main import create_app
-from services.pipeline.app.repo import InMemoryRepo
-from services.pipeline.app.security import create_token, hash_password
+os.environ.setdefault("JWT_SECRET", "test-secret-with-enough-length-32bytes")
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from app.export_docx import build_docx_manuscript  # noqa: E402
+from app.main import create_app  # noqa: E402
+from app.repo import InMemoryRepo  # noqa: E402
+from app.security import create_token, hash_password  # noqa: E402
 
 
 def test_dissect_pdf_failure_is_visible_and_marks_failed(monkeypatch):
@@ -29,7 +35,7 @@ def test_dissect_pdf_failure_is_visible_and_marks_failed(monkeypatch):
     def _failing_parse_pdf(*args, **kwargs):
         raise ValueError("Formato de PDF corrompido ou protegido por senha")
 
-    monkeypatch.setattr("services.pipeline.app.jobs.parse_pdf", _failing_parse_pdf)
+    monkeypatch.setattr("app.jobs.parse_pdf", _failing_parse_pdf)
 
     res = client.post(f"/projects/{project['id']}/documents/{doc['id']}/dissect", headers=headers)
     assert res.status_code == 422
