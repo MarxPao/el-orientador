@@ -123,11 +123,9 @@ jobs:
 
       - name: Verificar tipos (tsc)
         run: npx tsc --noEmit
-        continue-on-error: true  # removido quando os tipos estiverem completos
 
       - name: Lint
-        run: npx eslint src/ --max-warnings 50
-        continue-on-error: true
+        run: npx eslint src/ --max-warnings 0
 
       - name: Build de produção
         run: npm run build

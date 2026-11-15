@@ -34,10 +34,16 @@ class IngestResult:
 
 def extract_pages(pdf_path: Path) -> list[str]:
     """Return the text of each page (page 1 first)."""
-    import pymupdf
+    try:
+        import pymupdf
 
-    with pymupdf.open(pdf_path) as doc:
-        return [page.get_text("text") for page in doc]
+        with pymupdf.open(pdf_path) as doc:
+            return [page.get_text("text") for page in doc]
+    except ImportError:
+        from pypdf import PdfReader
+
+        reader = PdfReader(str(pdf_path))
+        return [page.extract_text() or "" for page in reader.pages]
 
 
 def ingest_pdf(pdf_path: Path, out_dir: Path) -> IngestResult:
