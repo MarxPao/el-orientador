@@ -110,6 +110,26 @@ class Repo(Protocol):
     def get_banca_session(self, session_id: str) -> dict | None: ...
     def list_banca_sessions(self, project_id: str) -> list[dict]: ...
     def update_banca_session(self, session_id: str, **fields) -> dict | None: ...
+    # ── Motor de Contrato (Sprint 8) ──────────────────────────────────
+    def create_source_document(self, project_id: str, data: dict) -> dict: ...
+    def get_source_document(self, source_doc_id: str) -> dict | None: ...
+    def list_source_documents(self, project_id: str) -> list[dict]: ...
+    def create_contract(self, project_id: str, source_doc_id: str) -> dict: ...
+    def get_contract(self, project_id: str, contract_id: str) -> dict | None: ...
+    def get_contract_by_id(self, contract_id: str) -> dict | None: ...
+    def list_contracts(self, project_id: str) -> list[dict]: ...
+    def create_evidence(self, source_doc_id: str, page: int, quote: str, verified: bool,
+                        verifier_version: str | None, match_kind: str) -> dict: ...
+    def get_evidence(self, evidence_id: str) -> dict | None: ...
+    def create_contract_item(self, contract_id: str, data: dict) -> dict: ...
+    def get_contract_item(self, item_id: str) -> dict | None: ...
+    def list_contract_items(self, contract_id: str) -> list[dict]: ...
+    def transition_contract_item(self, item_id: str, to_state: str,
+                                 value_snapshot: object, user_input: str | None) -> dict: ...
+    def create_gap(self, contract_id: str, expected_kind: str | None, note: str) -> dict: ...
+    def list_gaps_contract(self, contract_id: str) -> list[dict]: ...
+    def resolve_gap(self, gap_id: str, item_id: str) -> dict | None: ...
+    def list_confirmation_events(self, item_id: str) -> list[dict]: ...
 
 
 VERSION_MIN_INTERVAL_SECONDS = 300  # autosaves inside this window share one restore point
@@ -172,6 +192,13 @@ class InMemoryRepo:
         self.provenance: list[dict] = []
         self.error_events: list[dict] = []
         self.ai_usage: list[dict] = []
+        # Motor de Contrato
+        self.source_documents: list[dict] = []
+        self.contracts: list[dict] = []
+        self.contract_evidences: list[dict] = []
+        self.contract_items: list[dict] = []
+        self.contract_gaps: list[dict] = []
+        self.confirmation_events: list[dict] = []
 
     def get_document(self, document_id):
         return self.documents.get(document_id)
@@ -475,6 +502,142 @@ class InMemoryRepo:
                 s["updated_at"] = datetime.now(timezone.utc).isoformat()
                 return dict(s)
         return None
+
+    # ------------------------------------------------------------------ Motor de Contrato
+
+    def create_source_document(self, project_id: str, data: dict) -> dict:
+        sd = {
+            "id": str(uuid.uuid4()),
+            "project_id": project_id,
+            "kind": data.get("kind"),
+            "title": data.get("title"),
+            "origin": data.get("origin"),
+            "origin_url": data.get("origin_url"),
+            "file_hash": data.get("file_hash"),
+            "fetched_at": data.get("fetched_at"),
+            "page_count": data.get("page_count"),
+            "has_text_layer": data.get("has_text_layer", True),
+            "storage_path": data.get("storage_path"),
+            "version": data.get("version", 1),
+            "supersedes_id": data.get("supersedes_id"),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        self.source_documents.append(sd)
+        return dict(sd)
+
+    def get_source_document(self, source_doc_id: str) -> dict | None:
+        return next((dict(sd) for sd in self.source_documents if sd["id"] == source_doc_id), None)
+
+    def list_source_documents(self, project_id: str) -> list[dict]:
+        return [dict(sd) for sd in self.source_documents if sd["project_id"] == project_id]
+
+    def create_contract(self, project_id: str, source_doc_id: str) -> dict:
+        c = {
+            "id": str(uuid.uuid4()),
+            "project_id": project_id,
+            "source_document_id": source_doc_id,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        self.contracts.append(c)
+        return dict(c)
+
+    def get_contract(self, project_id: str, contract_id: str) -> dict | None:
+        return next(
+            (dict(c) for c in self.contracts if c["id"] == contract_id and c["project_id"] == project_id),
+            None,
+        )
+
+    def get_contract_by_id(self, contract_id: str) -> dict | None:
+        return next((dict(c) for c in self.contracts if c["id"] == contract_id), None)
+
+    def list_contracts(self, project_id: str) -> list[dict]:
+        return [dict(c) for c in self.contracts if c["project_id"] == project_id]
+
+    def create_evidence(self, source_doc_id: str, page: int, quote: str, verified: bool,
+                        verifier_version: str | None, match_kind: str) -> dict:
+        ev = {
+            "id": str(uuid.uuid4()),
+            "source_document_id": source_doc_id,
+            "page": page,
+            "quote": quote,
+            "verified": verified,
+            "verified_at": datetime.now(timezone.utc).isoformat() if verified else None,
+            "verifier_version": verifier_version,
+            "match_kind": match_kind,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        self.contract_evidences.append(ev)
+        return dict(ev)
+
+    def get_evidence(self, evidence_id: str) -> dict | None:
+        return next((dict(e) for e in self.contract_evidences if e["id"] == evidence_id), None)
+
+    def create_contract_item(self, contract_id: str, data: dict) -> dict:
+        item = {
+            "id": str(uuid.uuid4()),
+            "contract_id": contract_id,
+            "kind": data["kind"],
+            "key": data["key"],
+            "label": data["label"],
+            "value": data.get("value"),
+            "weight": data.get("weight"),
+            "state": "suggested",
+            "evidence_id": data["evidence_id"],
+            "diverges_from_item_id": data.get("diverges_from_item_id"),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        self.contract_items.append(item)
+        return dict(item)
+
+    def get_contract_item(self, item_id: str) -> dict | None:
+        return next((dict(i) for i in self.contract_items if i["id"] == item_id), None)
+
+    def list_contract_items(self, contract_id: str) -> list[dict]:
+        return [dict(i) for i in self.contract_items if i["contract_id"] == contract_id]
+
+    def transition_contract_item(self, item_id: str, to_state: str,
+                                 value_snapshot: object, user_input: str | None) -> dict:
+        item = next((i for i in self.contract_items if i["id"] == item_id), None)
+        if item is None:
+            raise KeyError(item_id)
+        from_state = item["state"]
+        event = {
+            "id": str(uuid.uuid4()),
+            "item_id": item_id,
+            "from_state": from_state,
+            "to_state": to_state,
+            "value_snapshot": value_snapshot,
+            "user_input": user_input,
+            "at": datetime.now(timezone.utc).isoformat(),
+        }
+        self.confirmation_events.append(event)
+        item["state"] = to_state
+        return dict(item)
+
+    def create_gap(self, contract_id: str, expected_kind: str | None, note: str) -> dict:
+        gap = {
+            "id": str(uuid.uuid4()),
+            "contract_id": contract_id,
+            "expected_kind": expected_kind,
+            "note": note,
+            "resolved_by_item_id": None,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        self.contract_gaps.append(gap)
+        return dict(gap)
+
+    def list_gaps_contract(self, contract_id: str) -> list[dict]:
+        return [dict(g) for g in self.contract_gaps if g["contract_id"] == contract_id]
+
+    def resolve_gap(self, gap_id: str, item_id: str) -> dict | None:
+        for g in self.contract_gaps:
+            if g["id"] == gap_id:
+                g["resolved_by_item_id"] = item_id
+                return dict(g)
+        return None
+
+    def list_confirmation_events(self, item_id: str) -> list[dict]:
+        return [dict(e) for e in self.confirmation_events if e["item_id"] == item_id]
 
     # ------------------------------------------------------------------ provenance ledger
     def add_provenance_event(self, project_id, section_id, kind, source, words, text, meta, created_by):

@@ -102,16 +102,17 @@ export function GateDialog({
   }
 
   async function handleSkip() {
+    if (!skipReason.trim()) return;
     setLoading(true);
     setError(null);
     try {
       const res = await api<GateTurnResult>(`/projects/${projectId}/tree/nodes/${node.key}/gate`, {
         method: "POST",
         body: {
-          user_input: "Solicitou pular etapa com aviso consciente.",
+          user_input: skipReason.trim(),
           history,
           skip: true,
-          skip_reason: skipReason.trim() || "Avançado com aviso consciente pelo aluno",
+          skip_reason: skipReason.trim(),
         },
       });
       setResult(res);
@@ -219,7 +220,7 @@ export function GateDialog({
               </p>
               <div>
                 <label className="block text-[15px] font-medium text-ink mb-1.5">
-                  Motivo ou justificativa do pulo (opcional):
+                  Motivo ou justificativa do pulo:
                 </label>
                 <input
                   type="text"
@@ -233,7 +234,7 @@ export function GateDialog({
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={loading}
+                  disabled={loading || !skipReason.trim()}
                   onClick={handleSkip}
                 >
                   {loading ? "Registrando…" : "Confirmar e Pular com Registro"}
