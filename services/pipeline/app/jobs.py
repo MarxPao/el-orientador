@@ -112,10 +112,23 @@ def parse_pdf_detailed(
     A page is OCR'd only when its text layer is (almost) empty AND it contains an image, so blank
     separator pages cost nothing. An OCR failure on one page never fails the document.
     """
-    import pymupdf
+    try:
+        import pymupdf
+    except ImportError:
+        from pypdf import PdfReader
+
+        reader = PdfReader(str(path))
+        total = len(reader.pages)
+        pages: list[PageText] = []
+        for i, page in enumerate(reader.pages, start=1):
+            text = page.extract_text() or ""
+            pages.append(PageText(text, "native"))
+            if on_page:
+                on_page(i, total, 0)
+        return pages
 
     lang = ocr_language() if ocr else None
-    pages: list[PageText] = []
+    pages = []
     ocr_pages = 0
     with pymupdf.open(path) as doc:
         total = len(doc)

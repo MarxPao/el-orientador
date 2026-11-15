@@ -41,10 +41,30 @@ def _looks_like_name(line: str) -> bool:
 
 def extract_metadata(path: Path) -> dict:
     """{title?, authors?, year?}: only the keys that were found with reasonable confidence."""
-    import pymupdf
-
     out: dict = {}
     try:
+        try:
+            import pymupdf
+        except ImportError:
+            from pypdf import PdfReader
+
+            reader = PdfReader(str(path))
+            md = reader.metadata or {}
+            title = str(md.get("/Title") or "")
+            author = str(md.get("/Author") or "")
+            if _plausible_title(title):
+                out["title"] = _clean(title)
+            if author:
+                names = _authors_from(author)
+                if names:
+                    out["authors"] = names
+            if len(reader.pages) > 0:
+                head = _clean(reader.pages[0].extract_text() or "")[:1500]
+                years = _YEAR.findall(head)
+                if years:
+                    out["year"] = int(max(set(years), key=years.count)) if len(set(years)) == 1 else int(years[0])
+            return out
+
         with pymupdf.open(path) as doc:
             md = doc.metadata or {}
             if _plausible_title(md.get("title") or ""):

@@ -955,7 +955,7 @@ class PostgresRepo:
         from psycopg.types.json import Jsonb
 
         allowed = {"status", "parse_quality", "analysis", "stage", "progress", "summary", "title", "authors", "year",
-                   "metadata_source"}
+                   "metadata_source", "storage_path"}
         if not fields or not set(fields) <= allowed:
             raise ValueError(f"Campos não permitidos: {set(fields) - allowed}")
         sets = ", ".join(f"{k} = %s" for k in fields)

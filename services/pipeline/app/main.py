@@ -6,7 +6,9 @@ register_routes(app, ctx) e nunca precisa de globais.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from dotenv import load_dotenv
+load_dotenv(Path(__file__).resolve().parents[3] / ".env", override=False)
 load_dotenv(override=False)
 
 import os
@@ -93,9 +95,14 @@ def create_app(
             apply_all(repo.dsn)
         error_log.purge_old(repo)
 
-    # ── Middleware: request-ID + captura de erros ─────────────────────
+    # ── Middleware: prefixo /api opcional + request-ID + captura de erros ──
     @app.middleware("http")
     async def request_id_and_errors(request: Request, call_next):
+        path = request.scope.get("path", "")
+        if path == "/api":
+            request.scope["path"] = "/"
+        elif path.startswith("/api/"):
+            request.scope["path"] = path[4:]
         rid = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
         try:
             response = await call_next(request)
@@ -118,6 +125,7 @@ def create_app(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origins,
+        allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -146,6 +154,8 @@ def create_app(
     defense.register_routes(app, ctx)
     export.register_routes(app, ctx)
     cohort.register_routes(app, ctx)
+    from .routers import assistant
+    assistant.register_routes(app, ctx)
 
     return app
 

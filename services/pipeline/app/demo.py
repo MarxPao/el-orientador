@@ -33,14 +33,28 @@ _DOCS = [
 
 
 def _make_pdf(path: Path, pages: list[str]) -> None:
-    import pymupdf
-
-    doc = pymupdf.open()
-    for text in pages:
-        doc.new_page().insert_textbox(pymupdf.Rect(50, 60, 545, 780), text, fontsize=11)
     path.parent.mkdir(parents=True, exist_ok=True)
-    doc.save(path)
-    doc.close()
+    try:
+        import pymupdf
+
+        doc = pymupdf.open()
+        for text in pages:
+            doc.new_page().insert_textbox(pymupdf.Rect(50, 60, 545, 780), text, fontsize=11)
+        doc.save(path)
+        doc.close()
+    except ImportError:
+        body = " ".join(pages).encode("latin-1", errors="replace")
+        stream = b"BT /F1 11 Tf 50 720 Td (" + body.replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)") + b") Tj ET"
+        pdf = (
+            b"%PDF-1.4\n"
+            b"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+            b"2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n"
+            b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n"
+            b"4 0 obj<</Length " + str(len(stream)).encode() + b">>stream\n" + stream + b"\nendstream\nendobj\n"
+            b"5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\n"
+            b"trailer<</Root 1 0 R>>\n%%EOF\n"
+        )
+        path.write_bytes(pdf)
 
 
 def seed_demo(repo: Repo, storage_dir: Path, with_cohort: bool = False) -> None:

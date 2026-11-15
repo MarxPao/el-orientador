@@ -274,6 +274,7 @@ def parse_citation(raw: str) -> dict[str, Any]:
     The result never contains a DOI that is not literally in the text.
     """
     text = re.sub(r"\s+", " ", raw).strip()
+    text = re.sub(r"^(?:[\u2022\u2023\u25E6\u2043\u2219\u00B7\-\*\u2013\u2014]+|\d+[\.\)])\s*", "", text).strip()
     if len(text) < 8:
         raise ValueError("referência curta demais")
     doi = None
