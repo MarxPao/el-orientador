@@ -28,6 +28,7 @@ import {
   TextAnalysisWorkspace,
   TextCompareResult,
 } from "@/lib/api";
+import { ContractPanel } from "./contract-panel";
 import { AppHeader } from "@/components/app-header";
 import {
   AdvisorBubble,
@@ -157,7 +158,7 @@ export default function EditorView({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "unsaved">("saved");
   const loadedSectionIdRef = useRef<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"analysis" | "coherence" | "evidence" | "comments" | "versions">("analysis");
+  const [activeTab, setActiveTab] = useState<"analysis" | "coherence" | "evidence" | "comments" | "versions" | "contract">("analysis");
   const [analysisSubTab, setAnalysisSubTab] = useState<"dissect" | "compare" | "boxcar">("dissect");
   const [textAnalysis, setTextAnalysis] = useState<TextAnalysisWorkspace | null>(null);
   const [selectedDocGuideId, setSelectedDocGuideId] = useState<string>("");
@@ -1610,6 +1611,17 @@ export default function EditorView({ id }: { id: string }) {
               >
                 Versões
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("contract")}
+                className={`min-h-[44px] px-2.5 font-bold transition cursor-pointer border-b-2 ${
+                  activeTab === "contract"
+                    ? "border-purple text-purple"
+                    : "border-transparent text-locked hover:text-ink"
+                }`}
+              >
+                Contrato
+              </button>
             </div>
 
             {/* Aba: Laboratório de Análise Guiada e Comparação de Textos */}
@@ -2246,6 +2258,13 @@ export default function EditorView({ id }: { id: string }) {
                     </div>
                   ))
                 )}
+              </div>
+            )}
+
+            {/* Aba: Contrato */}
+            {activeTab === "contract" && (
+              <div className="max-h-[640px] overflow-y-auto pr-1">
+                <ContractPanel projectId={id} />
               </div>
             )}
           </aside>

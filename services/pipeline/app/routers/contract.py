@@ -78,7 +78,15 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:
         user: dict = Depends(_current_user),
     ):
         ctx.owned_project(user, project_id)
-        return ctx.repo.list_contracts(project_id)
+        contracts = ctx.repo.list_contracts(project_id)
+        result = []
+        for c in contracts:
+            entry = dict(c)
+            sd = ctx.repo.get_source_document(c["source_document_id"])
+            if sd:
+                entry["source_document"] = {"title": sd["title"], "kind": sd["kind"]}
+            result.append(entry)
+        return result
 
     # ── GET /projects/{id}/contracts/{cid} ───────────────────────────
 
@@ -92,9 +100,29 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:
         contract = ctx.repo.get_contract(project_id, contract_id)
         if not contract:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Contrato não encontrado.")
+
+        contract_out = dict(contract)
+        sd = ctx.repo.get_source_document(contract["source_document_id"])
+        if sd:
+            contract_out["source_document"] = {"title": sd["title"], "kind": sd["kind"]}
+
         items = ctx.repo.list_contract_items(contract_id)
+        items_out = []
+        for item in items:
+            item_out = dict(item)
+            if item.get("evidence_id"):
+                ev = ctx.repo.get_evidence(item["evidence_id"])
+                if ev:
+                    item_out["evidence"] = {
+                        "page": ev["page"],
+                        "quote": ev["quote"],
+                        "verified": ev["verified"],
+                        "match_kind": ev["match_kind"],
+                    }
+            items_out.append(item_out)
+
         gaps = ctx.repo.list_gaps_contract(contract_id)
-        return {"contract": contract, "items": items, "gaps": gaps}
+        return {"contract": contract_out, "items": items_out, "gaps": gaps}
 
     # ── PATCH /contract-items/{item_id} ──────────────────────────────
 

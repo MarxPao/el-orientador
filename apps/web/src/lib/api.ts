@@ -1330,4 +1330,93 @@ export async function linkAdvisee(data: {
   );
 }
 
+// ── Motor de Contrato (Sprint 8) ─────────────────────────────────────────────
 
+export type ContractItemKind =
+  | "section"
+  | "limit"
+  | "criterion"
+  | "deadline"
+  | "ai_rule"
+  | "format"
+  | "other";
+
+export type ContractItemState = "suggested" | "confirmed" | "rejected";
+
+export type ContractEvidenceEmbed = {
+  page: number;
+  quote: string;
+  verified: boolean;
+  match_kind: "exact" | "loose";
+};
+
+export type ContractItem = {
+  id: string;
+  contract_id: string;
+  kind: ContractItemKind;
+  key: string;
+  label: string;
+  value: Record<string, unknown> | null;
+  state: ContractItemState;
+  evidence_id: string;
+  evidence?: ContractEvidenceEmbed;
+};
+
+export type ContractGap = {
+  id: string;
+  contract_id: string;
+  expected_kind: ContractItemKind | null;
+  note: string;
+  resolved_by_item_id: string | null;
+};
+
+export type ContractSourceDocEmbed = {
+  title: string;
+  kind: "edital" | "enunciado" | "plano_ensino";
+};
+
+export type ContractSummary = {
+  id: string;
+  project_id: string;
+  source_document_id: string;
+  source_document?: ContractSourceDocEmbed;
+  created_at: string;
+};
+
+export type ContractDetail = {
+  contract: ContractSummary;
+  items: ContractItem[];
+  gaps: ContractGap[];
+};
+
+export async function listContracts(projectId: string): Promise<ContractSummary[]> {
+  return api<ContractSummary[]>(`/projects/${projectId}/contracts`);
+}
+
+export async function getContractDetail(
+  projectId: string,
+  contractId: string
+): Promise<ContractDetail> {
+  return api<ContractDetail>(`/projects/${projectId}/contracts/${contractId}`);
+}
+
+export async function createContract(
+  projectId: string,
+  sourceDoc: { kind: string; title: string; origin: string; origin_url?: string }
+): Promise<{ contract: ContractSummary; source_document: { id: string; kind: string; title: string } }> {
+  return api<{ contract: ContractSummary; source_document: { id: string; kind: string; title: string } }>(
+    `/projects/${projectId}/contracts`,
+    { method: "POST", body: { source_doc: sourceDoc } }
+  );
+}
+
+export async function patchContractItem(
+  itemId: string,
+  state: ContractItemState,
+  userInput?: string
+): Promise<ContractItem> {
+  return api<ContractItem>(`/contract-items/${itemId}`, {
+    method: "PATCH",
+    body: { state, user_input: userInput ?? null },
+  });
+}
