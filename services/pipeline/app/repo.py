@@ -2240,3 +2240,340 @@ class PostgresRepo:
                 "cohort_target": "10 a 20 alunos",
             },
         }
+
+    # ------------------------------------------------------------------ Motor de Contrato
+
+    @staticmethod
+    def _sd_row(row) -> dict:
+        keys = (
+            "id", "project_id", "kind", "title", "origin", "origin_url",
+            "file_hash", "fetched_at", "page_count", "has_text_layer",
+            "storage_path", "version", "supersedes_id", "created_at",
+        )
+        d = dict(zip(keys, row))
+        d["id"] = str(d["id"])
+        d["project_id"] = str(d["project_id"])
+        if d["supersedes_id"] is not None:
+            d["supersedes_id"] = str(d["supersedes_id"])
+        for ts in ("fetched_at", "created_at"):
+            if hasattr(d[ts], "isoformat"):
+                d[ts] = d[ts].isoformat()
+        return d
+
+    def create_source_document(self, project_id: str, data: dict) -> dict:
+        with self._conn() as c:
+            row = c.execute(
+                "INSERT INTO source_documents "
+                "(project_id, kind, title, origin, origin_url, file_hash, fetched_at, "
+                " page_count, has_text_layer, storage_path, version, supersedes_id) "
+                "VALUES (%s::uuid, %s::source_kind, %s, %s::origin_kind, %s, %s, %s, %s, %s, %s, %s, %s::uuid) "
+                "RETURNING id, project_id, kind::text, title, origin::text, origin_url, "
+                "file_hash, fetched_at, page_count, has_text_layer, storage_path, version, supersedes_id, created_at",
+                (
+                    project_id,
+                    data.get("kind"),
+                    data.get("title"),
+                    data.get("origin"),
+                    data.get("origin_url"),
+                    data.get("file_hash"),
+                    data.get("fetched_at"),
+                    data.get("page_count"),
+                    data.get("has_text_layer", True),
+                    data.get("storage_path"),
+                    data.get("version", 1),
+                    data.get("supersedes_id"),
+                ),
+            ).fetchone()
+        return self._sd_row(row)
+
+    def get_source_document(self, source_doc_id: str) -> dict | None:
+        try:
+            uuid.UUID(source_doc_id)
+        except ValueError:
+            return None
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT id, project_id, kind::text, title, origin::text, origin_url, "
+                "file_hash, fetched_at, page_count, has_text_layer, storage_path, version, supersedes_id, created_at "
+                "FROM source_documents WHERE id = %s::uuid",
+                (source_doc_id,),
+            ).fetchone()
+        return self._sd_row(row) if row else None
+
+    def list_source_documents(self, project_id: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT id, project_id, kind::text, title, origin::text, origin_url, "
+                "file_hash, fetched_at, page_count, has_text_layer, storage_path, version, supersedes_id, created_at "
+                "FROM source_documents WHERE project_id = %s::uuid ORDER BY created_at DESC",
+                (project_id,),
+            ).fetchall()
+        return [self._sd_row(r) for r in rows]
+
+    @staticmethod
+    def _contract_row(row) -> dict:
+        d = {
+            "id": str(row[0]),
+            "project_id": str(row[1]),
+            "source_document_id": str(row[2]),
+            "created_at": row[3].isoformat() if hasattr(row[3], "isoformat") else row[3],
+        }
+        return d
+
+    def create_contract(self, project_id: str, source_doc_id: str) -> dict:
+        with self._conn() as c:
+            row = c.execute(
+                "INSERT INTO contracts (project_id, source_document_id) "
+                "VALUES (%s::uuid, %s::uuid) RETURNING id, project_id, source_document_id, created_at",
+                (project_id, source_doc_id),
+            ).fetchone()
+        return self._contract_row(row)
+
+    def get_contract(self, project_id: str, contract_id: str) -> dict | None:
+        try:
+            uuid.UUID(contract_id)
+        except ValueError:
+            return None
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT id, project_id, source_document_id, created_at "
+                "FROM contracts WHERE id = %s::uuid AND project_id = %s::uuid",
+                (contract_id, project_id),
+            ).fetchone()
+        return self._contract_row(row) if row else None
+
+    def get_contract_by_id(self, contract_id: str) -> dict | None:
+        try:
+            uuid.UUID(contract_id)
+        except ValueError:
+            return None
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT id, project_id, source_document_id, created_at FROM contracts WHERE id = %s::uuid",
+                (contract_id,),
+            ).fetchone()
+        return self._contract_row(row) if row else None
+
+    def list_contracts(self, project_id: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT id, project_id, source_document_id, created_at "
+                "FROM contracts WHERE project_id = %s::uuid ORDER BY created_at DESC",
+                (project_id,),
+            ).fetchall()
+        return [self._contract_row(r) for r in rows]
+
+    @staticmethod
+    def _ev_row(row) -> dict:
+        return {
+            "id": str(row[0]),
+            "source_document_id": str(row[1]),
+            "page": row[2],
+            "quote": row[3],
+            "verified": row[4],
+            "verified_at": row[5].isoformat() if hasattr(row[5], "isoformat") else row[5],
+            "verifier_version": row[6],
+            "match_kind": row[7],
+            "created_at": row[8].isoformat() if hasattr(row[8], "isoformat") else row[8],
+        }
+
+    def create_evidence(
+        self,
+        source_doc_id: str,
+        page: int,
+        quote: str,
+        verified: bool,
+        verifier_version: str | None,
+        match_kind: str,
+    ) -> dict:
+        with self._conn() as c:
+            row = c.execute(
+                "INSERT INTO evidences "
+                "(source_document_id, page, quote, verified, verified_at, verifier_version, match_kind) "
+                "VALUES (%s::uuid, %s, %s, %s, CASE WHEN %s THEN now() ELSE NULL END, %s, %s::evidence_match) "
+                "RETURNING id, source_document_id, page, quote, verified, verified_at, verifier_version, match_kind::text, created_at",
+                (source_doc_id, page, quote, verified, verified, verifier_version, match_kind),
+            ).fetchone()
+        return self._ev_row(row)
+
+    def get_evidence(self, evidence_id: str) -> dict | None:
+        try:
+            uuid.UUID(evidence_id)
+        except ValueError:
+            return None
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT id, source_document_id, page, quote, verified, verified_at, verifier_version, match_kind::text, created_at "
+                "FROM evidences WHERE id = %s::uuid",
+                (evidence_id,),
+            ).fetchone()
+        return self._ev_row(row) if row else None
+
+    @staticmethod
+    def _item_row(row) -> dict:
+        return {
+            "id": str(row[0]),
+            "contract_id": str(row[1]),
+            "kind": row[2],
+            "key": row[3],
+            "label": row[4],
+            "value": row[5],
+            "weight": float(row[6]) if row[6] is not None else None,
+            "state": row[7],
+            "evidence_id": str(row[8]),
+            "diverges_from_item_id": str(row[9]) if row[9] is not None else None,
+            "created_at": row[10].isoformat() if hasattr(row[10], "isoformat") else row[10],
+        }
+
+    def create_contract_item(self, contract_id: str, data: dict) -> dict:
+        from psycopg.types.json import Jsonb
+        with self._conn() as c:
+            row = c.execute(
+                "INSERT INTO contract_items "
+                "(contract_id, kind, key, label, value, weight, state, evidence_id, diverges_from_item_id) "
+                "VALUES (%s::uuid, %s::contract_item_kind, %s, %s, %s, %s, 'suggested', %s::uuid, %s::uuid) "
+                "RETURNING id, contract_id, kind::text, key, label, value, weight, state::text, evidence_id, diverges_from_item_id, created_at",
+                (
+                    contract_id,
+                    data["kind"],
+                    data["key"],
+                    data["label"],
+                    Jsonb(data.get("value")) if data.get("value") is not None else None,
+                    data.get("weight"),
+                    data["evidence_id"],
+                    data.get("diverges_from_item_id"),
+                ),
+            ).fetchone()
+        return self._item_row(row)
+
+    def get_contract_item(self, item_id: str) -> dict | None:
+        try:
+            uuid.UUID(item_id)
+        except ValueError:
+            return None
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT id, contract_id, kind::text, key, label, value, weight, state::text, evidence_id, diverges_from_item_id, created_at "
+                "FROM contract_items WHERE id = %s::uuid",
+                (item_id,),
+            ).fetchone()
+        return self._item_row(row) if row else None
+
+    def list_contract_items(self, contract_id: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT id, contract_id, kind::text, key, label, value, weight, state::text, evidence_id, diverges_from_item_id, created_at "
+                "FROM contract_items WHERE contract_id = %s::uuid ORDER BY created_at",
+                (contract_id,),
+            ).fetchall()
+        return [self._item_row(r) for r in rows]
+
+    def transition_contract_item(
+        self,
+        item_id: str,
+        to_state: str,
+        value_snapshot: object,
+        user_input: str | None,
+    ) -> dict:
+        from psycopg.types.json import Jsonb
+        with self._conn() as c:
+            cur_row = c.execute(
+                "SELECT state::text FROM contract_items WHERE id = %s::uuid",
+                (item_id,),
+            ).fetchone()
+            if not cur_row:
+                raise KeyError(item_id)
+            from_state = cur_row[0]
+            c.execute(
+                "INSERT INTO confirmation_events (item_id, from_state, to_state, value_snapshot, user_input) "
+                "VALUES (%s::uuid, %s::item_state, %s::item_state, %s, %s)",
+                (
+                    item_id,
+                    from_state,
+                    to_state,
+                    Jsonb(value_snapshot) if value_snapshot is not None else None,
+                    user_input,
+                ),
+            )
+            row = c.execute(
+                "UPDATE contract_items SET state = %s::item_state WHERE id = %s::uuid "
+                "RETURNING id, contract_id, kind::text, key, label, value, weight, state::text, evidence_id, diverges_from_item_id, created_at",
+                (to_state, item_id),
+            ).fetchone()
+        return self._item_row(row)
+
+    @staticmethod
+    def _cgap_row(row) -> dict:
+        return {
+            "id": str(row[0]),
+            "contract_id": str(row[1]),
+            "expected_kind": row[2],
+            "note": row[3],
+            "resolved_by_item_id": str(row[4]) if row[4] is not None else None,
+            "created_at": row[5].isoformat() if hasattr(row[5], "isoformat") else row[5],
+        }
+
+    def create_gap(self, contract_id: str, expected_kind: str | None, note: str) -> dict:
+        with self._conn() as c:
+            row = c.execute(
+                "INSERT INTO contract_gaps (contract_id, expected_kind, note) "
+                "VALUES (%s::uuid, %s::contract_item_kind, %s) "
+                "RETURNING id, contract_id, expected_kind::text, note, resolved_by_item_id, created_at",
+                (contract_id, expected_kind, note),
+            ).fetchone()
+        return self._cgap_row(row)
+
+    def list_gaps_contract(self, contract_id: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT id, contract_id, expected_kind::text, note, resolved_by_item_id, created_at "
+                "FROM contract_gaps WHERE contract_id = %s::uuid ORDER BY created_at",
+                (contract_id,),
+            ).fetchall()
+        return [self._cgap_row(r) for r in rows]
+
+    def resolve_gap(self, gap_id: str, item_id: str) -> dict | None:
+        with self._conn() as c:
+            row = c.execute(
+                "UPDATE contract_gaps SET resolved_by_item_id = %s::uuid WHERE id = %s::uuid "
+                "RETURNING id, contract_id, expected_kind::text, note, resolved_by_item_id, created_at",
+                (item_id, gap_id),
+            ).fetchone()
+        return self._cgap_row(row) if row else None
+
+    def list_confirmation_events(self, item_id: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT id, item_id, from_state::text, to_state::text, value_snapshot, user_input, at "
+                "FROM confirmation_events WHERE item_id = %s::uuid ORDER BY at",
+                (item_id,),
+            ).fetchall()
+        return [
+            {
+                "id": str(r[0]),
+                "item_id": str(r[1]),
+                "from_state": r[2],
+                "to_state": r[3],
+                "value_snapshot": r[4],
+                "user_input": r[5],
+                "at": r[6].isoformat() if hasattr(r[6], "isoformat") else r[6],
+            }
+            for r in rows
+        ]
+
+    def get_active_ai_rule(self, project_id: str) -> dict | None:
+        from .contract import ai_rule_max_intensity
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT ci.id, ci.contract_id, ci.kind::text, ci.key, ci.label, ci.value, ci.weight, "
+                "ci.state::text, ci.evidence_id, ci.diverges_from_item_id, ci.created_at "
+                "FROM contract_items ci "
+                "JOIN contracts c ON c.id = ci.contract_id "
+                "WHERE c.project_id = %s::uuid AND ci.kind = 'ai_rule' AND ci.state = 'confirmed'",
+                (project_id,),
+            ).fetchall()
+        if not rows:
+            return None
+        rules = [self._item_row(r) for r in rows]
+        rules.sort(key=lambda r: ai_rule_max_intensity(r.get("value")))
+        return rules[0]
