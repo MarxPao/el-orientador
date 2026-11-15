@@ -16,12 +16,12 @@ import { AppHeader } from "@/components/app-header";
 import { AlertBanner, CheckIcon, LockIcon } from "@/components/ui";
 
 // ── Layout constants ───────────────────────────────────────────────────────────
-const BW = 312;    // branch column width
-const NW = 136;    // regular node width
-const NWC = 168;   // central node width
-const NH = 54;     // node height
-const TIER_H = 100;
-const TIER_T = 70;
+const BW = 340;    // branch column width
+const NW = 148;    // regular node width
+const NWC = 174;   // central node width
+const NH = 88;     // node height (badge 38px + label ~30px + padding)
+const TIER_H = 128;
+const TIER_T = 90;
 
 type NodePos = { x: number; y: number; w: number; h: number; isCentral: boolean };
 type EdgeDef = { d: string; kind: "default" | "suggested" | "highlighted"; key: string };
@@ -71,8 +71,8 @@ function computeLayout(data: ConceptTreeData) {
       } else {
         const col = i % 2;
         const row = Math.floor(i / 2);
-        nx = col === 0 ? branchLeft + 7 : branchLeft + 157;
-        ny = y + row * (NH + 10);
+        nx = col === 0 ? branchLeft + 8 : branchLeft + 8 + NW + 10;
+        ny = y + row * (NH + 14);
       }
 
       npos.set(node.id, { x: nx, y: ny, w: nw, h: NH, isCentral });
@@ -172,13 +172,27 @@ const STATE_LABEL: Record<string, string> = {
   needs_review: "Revisar",
 };
 
-const NODE_CLS: Record<string, string> = {
-  understood: "bg-surface border-[1.5px] border-done text-ink",
-  available: "bg-orange border-[1.5px] border-ink text-ink",
-  locked: "bg-transparent border-[1.5px] border-dashed border-locked text-locked",
-  skipped: "bg-surface border-[1.5px] border-purple/40 text-ink",
-  needs_review: "bg-surface border-[1.5px] border-dotted border-purple text-ink",
-};
+function cardCls(state: string): string {
+  switch (state) {
+    case "understood":   return "bg-surface border border-done/60 shadow-[0_1px_3px_rgba(36,30,26,.07)]";
+    case "available":    return "bg-surface border border-[rgba(36,30,26,.22)] shadow-[0_2px_6px_rgba(36,30,26,.13)]";
+    case "locked":       return "bg-surface-muted border border-dashed border-locked/50 opacity-75";
+    case "skipped":      return "bg-surface border border-purple/30 shadow-[0_1px_3px_rgba(36,30,26,.06)]";
+    case "needs_review": return "bg-surface border border-dotted border-purple/60 shadow-[0_1px_3px_rgba(36,30,26,.06)]";
+    default:             return "bg-surface border border-[rgba(36,30,26,.2)]";
+  }
+}
+
+function badgeCls(state: string): string {
+  switch (state) {
+    case "understood":   return "border-2 border-done bg-done/10 text-done";
+    case "available":    return "border-2 border-orange/70 bg-orange/15 text-ink";
+    case "locked":       return "border-2 border-dashed border-locked/60 text-locked";
+    case "skipped":      return "border-2 border-purple/40 bg-purple/10 text-purple";
+    case "needs_review": return "border-dotted border-2 border-purple/60 bg-purple/10 text-purple";
+    default:             return "border-2 border-locked/50 text-locked";
+  }
+}
 
 // ── Concept panel ──────────────────────────────────────────────────────────────
 function ConceptPanel({
@@ -669,28 +683,45 @@ export default function ConceptTreeView({ id }: { id: string }) {
                           stroke={
                             e.kind === "highlighted" ? "var(--purple)" :
                             e.kind === "suggested" ? "var(--purple)" :
-                            "rgba(36,30,26,.32)"
+                            "rgba(36,30,26,.4)"
                           }
-                          strokeWidth={e.kind === "highlighted" ? 2 : e.kind === "suggested" ? 1.5 : 1.2}
+                          strokeWidth={e.kind === "highlighted" ? 2.5 : e.kind === "suggested" ? 1.5 : 1.5}
                           strokeDasharray={e.kind === "suggested" ? "5 4" : undefined}
                         />
                       ))}
                     </svg>
 
-                    {/* Branch plaques */}
+                    {/* Branch column backgrounds */}
+                    {layout.sortedBranches.map((branch, bi) => (
+                      <div
+                        key={`col-bg-${branch.id}`}
+                        className="absolute top-0 bottom-0 pointer-events-none"
+                        style={{
+                          left: bi * BW,
+                          width: BW - 1,
+                          borderRight: "1px dashed rgba(36,30,26,.1)",
+                        }}
+                      />
+                    ))}
+
+                    {/* Branch headers */}
                     {layout.sortedBranches.map((branch, bi) => (
                       <div
                         key={branch.id}
-                        className="absolute flex items-center gap-2.5"
-                        style={{ top: 18, left: bi * BW, width: 300 }}
+                        className="absolute flex flex-col items-center"
+                        style={{ top: 14, left: bi * BW + 10, width: BW - 20 }}
                         aria-label={`Ramo ${branch.label}`}
                       >
-                        <div className="flex-1 h-px bg-[var(--border)]" />
-                        <span className="font-editorial text-[16px] whitespace-nowrap">{branch.label}</span>
-                        <span className="text-[12px] text-locked border border-[var(--border)] rounded-full px-2 py-[1px] bg-paper whitespace-nowrap">
-                          {branch.kind === "method" ? "Fixo" : "Tema"}
-                        </span>
-                        <div className="flex-1 h-px bg-[var(--border)]" />
+                        <div className="w-full flex items-center gap-2 pb-2.5 border-b border-[var(--border)]">
+                          <div className="flex-1 h-px bg-[var(--border)]" />
+                          <span className="font-editorial text-[16px] text-ink whitespace-nowrap shrink-0">
+                            {branch.label}
+                          </span>
+                          <span className="text-[11px] text-locked border border-[var(--border)] rounded-full px-2 py-[1px] bg-paper whitespace-nowrap shrink-0">
+                            {branch.kind === "method" ? "Fixo" : "Tema"}
+                          </span>
+                          <div className="flex-1 h-px bg-[var(--border)]" />
+                        </div>
                       </div>
                     ))}
 
@@ -699,7 +730,6 @@ export default function ConceptTreeView({ id }: { id: string }) {
                       const pos = layout.npos.get(concept.id);
                       if (!pos) return null;
                       const isSelected = selectedId === concept.id;
-                      const baseCls = NODE_CLS[concept.state] ?? NODE_CLS.locked;
 
                       return (
                         <button
@@ -711,26 +741,38 @@ export default function ConceptTreeView({ id }: { id: string }) {
                           }}
                           aria-pressed={isSelected}
                           className={[
-                            "absolute flex items-center rounded-[8px] px-3 cursor-pointer",
-                            "transition-transform hover:-translate-y-px text-[14px] font-medium",
-                            baseCls,
-                            isSelected ? "outline outline-2 outline-purple outline-offset-[3px]" : "",
-                            pos.isCentral
-                              ? "flex-col items-start justify-center gap-[3px] font-editorial text-[15px]"
-                              : "",
+                            "absolute flex flex-col items-center justify-start pt-3 pb-2.5 gap-[7px]",
+                            "rounded-[10px] cursor-pointer overflow-hidden",
+                            "transition-[box-shadow,transform] duration-150",
+                            cardCls(concept.state),
+                            isSelected
+                              ? "outline outline-2 outline-purple outline-offset-[3px] shadow-[0_4px_16px_rgba(78,52,135,.2)]"
+                              : "hover:-translate-y-0.5 hover:shadow-[0_4px_12px_rgba(36,30,26,.18)]",
                           ].join(" ")}
                           style={{ left: pos.x, top: pos.y, width: pos.w, minHeight: pos.h }}
                         >
+                          {/* Badge circle */}
+                          <div className={[
+                            "w-[38px] h-[38px] rounded-full flex items-center justify-center shrink-0",
+                            badgeCls(concept.state),
+                          ].join(" ")}>
+                            <StateIcon state={concept.state} className="h-[18px] w-[18px]" />
+                          </div>
+                          {/* Label */}
+                          <span
+                            className={[
+                              "w-full text-center leading-[1.3] px-2",
+                              pos.isCentral ? "font-editorial text-[13px]" : "text-[12px] font-medium",
+                              concept.state === "locked" ? "text-locked" : "text-ink",
+                            ].join(" ")}
+                          >
+                            {concept.label}
+                          </span>
                           {pos.isCentral && (
-                            <span className="text-[12px] font-sans font-normal text-locked">
-                              conceito central
+                            <span className="absolute top-1.5 left-2 text-[10px] text-locked leading-none">
+                              central
                             </span>
                           )}
-                          <span>{concept.label}</span>
-                          <StateIcon
-                            state={concept.state}
-                            className="absolute right-[7px] top-[7px] h-[14px] w-[14px] shrink-0"
-                          />
                         </button>
                       );
                     })}
@@ -799,9 +841,10 @@ export default function ConceptTreeView({ id }: { id: string }) {
                       type="button"
                       onClick={() => setSelectedId(c.id)}
                       className={[
-                        "w-full min-h-[48px] text-left rounded-[10px] px-4 py-3 border text-[14px] font-medium",
-                        NODE_CLS[c.state] ?? NODE_CLS.locked,
+                        "w-full min-h-[48px] text-left rounded-[10px] px-4 py-3 text-[14px] font-medium",
+                        cardCls(c.state),
                         selectedId === c.id ? "ring-2 ring-purple ring-offset-2" : "",
+                        c.state === "locked" ? "text-locked" : "text-ink",
                       ].join(" ")}
                     >
                       {c.label}
