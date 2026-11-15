@@ -153,10 +153,10 @@ export default function ProjetosPage() {
 
     const oppEvents: CalendarEventItem[] = savedOpportunities.map((o) => ({
       id: `opp-${o.id}`,
-      date: o.suggestedDeadline ?? o.capturedAt,
+      date: o.deadlineGuess ?? o.capturedAt,
       title: o.title,
       layer: "opportunity",
-      meta: `${o.institution} · Sugerido`,
+      meta: `${o.sourceLabel} · Sugerido`,
     }));
 
     return [...projectDeadlines, ...oppEvents];
