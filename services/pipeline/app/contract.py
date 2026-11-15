@@ -80,3 +80,38 @@ def validate_rejection(item: dict, user_input: str | None) -> None:
 def build_value_snapshot(item: dict) -> Any:
     """Captura o valor do item no momento da transição."""
     return item.get("value")
+
+
+# ── Gradiente de Autonomia ─────────────────────────────────────────────────
+
+_RESTRICTION_TO_MAX_INTENSITY: dict[str, int] = {
+    "proibida": 15,            # Zona 1 — só socrático
+    "auxiliar_ortografia": 35, # Zona 2 — revisão ortográfica estrita
+    "auxiliar_coesao": 60,     # Zona 3 — lapidação de estilo (teto SciELO/COPE)
+    "com_declaracao": 100,     # Zonas 1–5 — com declaração obrigatória
+}
+
+
+def ai_rule_max_intensity(item_value: Any) -> int:
+    """Retorna o teto máximo do Gradiente (0–100) para uma ai_rule confirmada.
+
+    Regras desconhecidas ou ambíguas retornam 15 (mais restritivo, PRD §6).
+    item_value deve ser um dict com chave 'restriction_level'.
+    """
+    if not isinstance(item_value, dict):
+        return 15
+    level = item_value.get("restriction_level", "")
+    return _RESTRICTION_TO_MAX_INTENSITY.get(level, 15)
+
+
+def intensity_zone(intensity: int) -> int:
+    """Retorna o número de zona (1–5) para uma intensidade (0–100)."""
+    if intensity <= 15:
+        return 1
+    if intensity <= 35:
+        return 2
+    if intensity <= 60:
+        return 3
+    if intensity <= 80:
+        return 4
+    return 5

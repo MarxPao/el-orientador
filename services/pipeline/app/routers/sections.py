@@ -214,6 +214,20 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:  # noqa: C901
                 "No nível Socrático (0–15%), a IA não altera o texto. Aumente o gradiente para pelo menos 20% para revisão ou redação.",
             )
 
+        # GP4 (Variante A): bloqueia intensidade acima do teto da ai_rule confirmada
+        _active_rule = ctx.repo.get_active_ai_rule(project_id)
+        if _active_rule is not None:
+            from ..contract import ai_rule_max_intensity, intensity_zone
+            _max_allowed = ai_rule_max_intensity(_active_rule.get("value"))
+            if intensity > _max_allowed:
+                raise HTTPException(
+                    status.HTTP_403_FORBIDDEN,
+                    f"O Contrato confirmado restringe a IA a no máximo {_max_allowed}% "
+                    f"(Zona {intensity_zone(_max_allowed)}). "
+                    f"Intensidade solicitada ({intensity}%) ultrapassa o limite (GP4). "
+                    "Para alterar esta restrição, revise o item de regra de IA no Contrato.",
+                )
+
         content_dict = dict(sec.get("content") or {"type": "doc", "content": []})
         if not isinstance(content_dict.get("content"), list):
             content_dict = {"type": "doc", "content": []}

@@ -130,6 +130,7 @@ class Repo(Protocol):
     def list_gaps_contract(self, contract_id: str) -> list[dict]: ...
     def resolve_gap(self, gap_id: str, item_id: str) -> dict | None: ...
     def list_confirmation_events(self, item_id: str) -> list[dict]: ...
+    def get_active_ai_rule(self, project_id: str) -> dict | None: ...
 
 
 VERSION_MIN_INTERVAL_SECONDS = 300  # autosaves inside this window share one restore point
@@ -638,6 +639,20 @@ class InMemoryRepo:
 
     def list_confirmation_events(self, item_id: str) -> list[dict]:
         return [dict(e) for e in self.confirmation_events if e["item_id"] == item_id]
+
+    def get_active_ai_rule(self, project_id: str) -> dict | None:
+        from .contract import ai_rule_max_intensity
+        contract_ids = {c["id"] for c in self.contracts if c["project_id"] == project_id}
+        rules = [
+            dict(i) for i in self.contract_items
+            if i["contract_id"] in contract_ids
+            and i["kind"] == "ai_rule"
+            and i["state"] == "confirmed"
+        ]
+        if not rules:
+            return None
+        rules.sort(key=lambda r: ai_rule_max_intensity(r.get("value")))
+        return rules[0]
 
     # ------------------------------------------------------------------ provenance ledger
     def add_provenance_event(self, project_id, section_id, kind, source, words, text, meta, created_by):
