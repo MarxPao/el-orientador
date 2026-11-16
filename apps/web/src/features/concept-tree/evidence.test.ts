@@ -49,6 +49,15 @@ describe("highlightParts", () => {
     expect(parts.find((p) => p.hit)!.text).toBe("Século da Humilhação");
     expect(parts.map((p) => p.text).join("")).toBe("tais tensões culminaram no “Século da Humilhação” (bainian)");
   });
+  it("also marks the term when the quote uses another singular/plural form", () => {
+    const quote = "A aprendizagem depende de conhecimentos prévios do aluno em sala de aula.";
+    const hit = highlightParts(quote, "Conhecimento prévio").find((p) => p.hit);
+    expect(hit?.text).toBe("conhecimentos prévios");
+    expect(highlightParts("a Guerra do Ópio acabou", "Guerras do Ópio").find((p) => p.hit)?.text).toBe("Guerra do Ópio");
+  });
+  it("does not stretch a stem match across unrelated words", () => {
+    expect(highlightParts("o conhecimento é amplo; prévia do jogo", "Conhecimento prévio").some((p) => p.hit)).toBe(false);
+  });
   it("returns the whole quote unmarked when the term is not in it", () => {
     expect(highlightParts("Uma frase qualquer.", "Habitus")).toEqual([{ text: "Uma frase qualquer.", hit: false }]);
   });

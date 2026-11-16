@@ -32,3 +32,15 @@ O LLM propõe termos que o texto define; o código confere trecho, página, form
 | Cobertura | humano: conceitos centrais do documento que faltaram (amostra de 10 documentos) | relatar, sem meta |
 
 Procedimento: rodar `POST /projects/{id}/concepts/extract?use_llm=true` nos 10 artigos de referência, avaliar 50 conceitos aceitos e registrar em `docs/DECISIONS.md`. **Ainda não executado com um modelo real** (só testes com LLM simulado); mudou o prompt ou o modelo, rodar de novo e comparar com o extrator local (palavras-chave e padrões de definição).
+
+## Ligações entre conceitos (`prompts/suggest_prerequisites.md`, T9.6a)
+O código escolhe os pares; o LLM só diz se entender A exige B. Só `true` vira sugestão, sempre com o trecho verificado de A.
+
+| Métrica | Como medir | Meta inicial (hipótese) |
+|---|---|---|
+| Ligações confirmadas | confirmadas / sugeridas (alunos) | >= 50% |
+| Pares avaliados que o modelo aceita | aceitos / pares enviados | relatar, sem meta |
+| Rejeitadas com motivo "só cita o termo" | humano: o trecho exige B ou só o menciona? | <= 30% das sugeridas |
+| Pares ambíguos (A cita B e B cita A) | contagem por projeto | relatar, sem meta |
+
+Procedimento: rodar `POST /projects/{id}/prerequisites/suggest` nos 10 artigos de referência com conceitos já extraídos, revisar 20 sugestões e registrar em `docs/DECISIONS.md`. **Ainda não executado com um modelo real** (só testes com LLM simulado); mudou o prompt ou o modelo, rodar de novo.

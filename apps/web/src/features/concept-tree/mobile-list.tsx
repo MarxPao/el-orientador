@@ -6,6 +6,7 @@ import { ConceptPanel } from "./concept-panel";
 import type { EvidenceState } from "./evidence";
 import { buildLanes, NO_BRANCH_ID } from "./layout";
 import { SearchSmIcon, stateLabel } from "./parts";
+import { SuggestLinks } from "./suggest-links";
 
 type Group = { key: string; title: string; meta?: string; concepts: Concept[] };
 
@@ -121,6 +122,7 @@ export function MobileList({
           <CentralPicker concepts={data.concepts} projectId={projectId} onChanged={onChanged} />
         </div>
       )}
+      <SuggestLinks projectId={projectId} conceptCount={data.concepts.length} onChanged={onChanged} />
       {next && (
         <button
           type="button"

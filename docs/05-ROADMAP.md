@@ -73,7 +73,8 @@ Diagnóstico (2026-11-15): os conceitos de um projeto real eram rótulos inventa
 - [x] T9.13 Tela: conceitos candidatos e escolha de 2 a 4 conceitos centrais (cria ramos de tema); "Sem ramo" explícito; painel com "Definição nas suas fontes" (trechos verificados); pré-requisito manual por combobox.
 
 ### Fase 2 — IA com evidência
-- [ ] T9.6 `prompts/suggest_search_points.md` + `prompts/suggest_prerequisites.md` (trecho verificado). Aceite: avaliação do `docs/06-EVALUATION.md` passa.
+- [x] T9.6a `prompts/suggest_prerequisites.md` + `app/concept_links.py` + `POST /projects/{id}/prerequisites/suggest`: o código monta os pares (o nome de B aparece no trecho verificado que define A), o LLM só julga "entender A exige B?", e a ligação nasce `suggested` com o `claim` verificado de A; rejeitadas e pares mútuos nunca voltam; uso gravado em `ai_usage_log`. Tela: confirmar ou rejeitar (motivo obrigatório) no painel do conceito e botão "Sugerir ligações" com aviso do que sai da máquina. Aceite: pytest e Vitest; **avaliação com modelo real ainda não executada**.
+- [ ] T9.6b `prompts/suggest_search_points.md` (termos de busca a partir do tema e das definições). Aceite: avaliação do `docs/06-EVALUATION.md` passa.
 
 ### Fase 3 — Gate por conceito
 - [ ] T9.7 Variante de `prompts/socratic_gate.md` para conceito individual. Aceite: tentativas gravadas em `gate_attempts.concept_id`.

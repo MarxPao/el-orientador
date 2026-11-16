@@ -11,6 +11,8 @@ import { ConceptPanel, SectionPanel } from "@/features/concept-tree/concept-pane
 import { buildEdges, computeLayout } from "@/features/concept-tree/layout";
 import { MobileList } from "@/features/concept-tree/mobile-list";
 import { DotIcon, SearchSmIcon, cardCls } from "@/features/concept-tree/parts";
+import { SuggestLinks } from "@/features/concept-tree/suggest-links";
+import { pendingReview } from "@/features/concept-tree/suggest-result";
 import { useConceptTree } from "@/features/concept-tree/use-concept-tree";
 
 const LEGEND = [
@@ -38,6 +40,7 @@ export default function ConceptTreeView({ id }: { id: string }) {
   const needsCentral = !!data && data.concepts.length > 0 && !data.branches.some((b) => b.kind === "theme");
   const counts = data?.counts ?? { understood: 0, available: 0, locked: 0 };
   const openSearchPoints = data?.search_points.length ?? 0;
+  const toReview = data ? pendingReview(data.prerequisites) : 0;
 
   const selectConcept = (cid: string | null) => {
     setSelectedId(cid);
@@ -91,6 +94,12 @@ export default function ConceptTreeView({ id }: { id: string }) {
                 <LockIcon className="h-[14px] w-[14px]" />
                 <b className="font-semibold tabular-nums text-ink">{counts.locked}</b> bloqueados
               </span>
+              {toReview > 0 && (
+                <span className="flex items-center gap-1.5 text-purple">
+                  <b className="font-semibold tabular-nums">{toReview}</b>
+                  {toReview === 1 ? " ligação para revisar" : " ligações para revisar"}
+                </span>
+              )}
               {openSearchPoints > 0 && (
                 <span className="flex items-center gap-1.5 text-purple">
                   <SearchSmIcon className="h-[14px] w-[14px]" />
@@ -140,13 +149,16 @@ export default function ConceptTreeView({ id }: { id: string }) {
                     </span>
                   ))}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setListView((v) => !v)}
-                  className="ml-auto min-h-[44px] px-2 text-[14px] text-purple underline underline-offset-[3px]"
-                >
-                  {listView ? "Ver como grafo" : "Ver como lista"}
-                </button>
+                <div className="ml-auto flex flex-wrap items-center gap-x-3">
+                  <SuggestLinks projectId={id} conceptCount={data.concepts.length} onChanged={reload} />
+                  <button
+                    type="button"
+                    onClick={() => setListView((v) => !v)}
+                    className="min-h-[44px] px-2 text-[14px] text-purple underline underline-offset-[3px]"
+                  >
+                    {listView ? "Ver como grafo" : "Ver como lista"}
+                  </button>
+                </div>
               </div>
 
               {data.concepts.length > 0 && !listView && (

@@ -34,15 +34,32 @@ const fold = (s: string) =>
 
 export type QuotePart = { text: string; hit: boolean };
 
-/** Splits a quote around the first occurrence of `term` (ignoring case and accents). */
-export function highlightParts(quote: string, term: string): QuotePart[] {
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A word's stem for display matching: "conhecimentos" and "conhecimento" share one. */
+const stem = (word: string) => (word.length > 5 ? word.slice(0, word.length - 2) : word.length > 3 ? word.slice(0, word.length - 1) : word);
+
+/** Where `term` appears in `quote`: exactly, or word by word allowing another singular/plural form. */
+function locate(quote: string, term: string): [number, number] | null {
+  const folded = fold(quote);
   const needle = fold(term.trim());
-  const at = needle ? fold(quote).indexOf(needle) : -1;
-  if (at < 0) return [{ text: quote, hit: false }];
-  const end = at + needle.length;
+  if (!needle) return null;
+  const exact = folded.indexOf(needle);
+  if (exact >= 0) return [exact, exact + needle.length];
+  const words = needle.split(/\s+/).filter(Boolean);
+  const body = words.map((w) => `${escapeRe(stem(w))}[a-z0-9]*`).join("\\s+");
+  const m = new RegExp(`(?<![a-z0-9])${body}(?![a-z0-9])`).exec(folded);
+  return m ? [m.index, m.index + m[0].length] : null;
+}
+
+/** Splits a quote around the first occurrence of `term` (ignoring case, accents and plural endings). */
+export function highlightParts(quote: string, term: string): QuotePart[] {
+  const at = locate(quote, term);
+  if (!at) return [{ text: quote, hit: false }];
+  const [start, end] = at;
   return [
-    { text: quote.slice(0, at), hit: false },
-    { text: quote.slice(at, end), hit: true },
+    { text: quote.slice(0, start), hit: false },
+    { text: quote.slice(start, end), hit: true },
     { text: quote.slice(end), hit: false },
   ].filter((p) => p.text.length > 0);
 }

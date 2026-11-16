@@ -1351,14 +1351,14 @@ class PostgresRepo:
         with self._conn() as c:
             rows = c.execute(
                 "SELECT cl.id, cl.document_id, cl.concept_id, co.label, cl.statement, cl.quote, cl.page_no, "
-                "cl.certainty::text "
+                "cl.certainty::text, cl.prompt_version "
                 "FROM claims cl JOIN documents d ON d.id = cl.document_id "
                 "LEFT JOIN concepts co ON co.id = cl.concept_id "
                 "WHERE d.project_id = %s::uuid AND cl.concept_id IS NOT NULL", (project_id,),
             ).fetchall()
         return [{"id": str(r[0]), "document_id": str(r[1]), "concept_id": str(r[2]), "concept": r[3],
                  "statement": r[4], "quote": r[5], "page_no": r[6], "quote_verified": True,
-                 "certainty": r[7] or "desconhecido"} for r in rows]
+                 "certainty": r[7] or "desconhecido", "prompt_version": r[8]} for r in rows]
 
     def list_concepts(self, project_id):
         with self._conn() as c:

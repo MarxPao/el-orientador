@@ -5,6 +5,7 @@ import { api, type Concept, type ConceptBranch, type ConceptSectionPath, type Co
 import { EvidenceList } from "./concept-evidence";
 import type { EvidenceState } from "./evidence";
 import { StateIcon, stateLabel } from "./parts";
+import { SuggestedLink } from "./suggested-link";
 
 const MAX_THEME_BRANCHES = 4;
 const H3 = "mt-5 mb-2 text-[13px] font-semibold uppercase tracking-[.04em] text-ink";
@@ -106,8 +107,8 @@ export function ConceptPanel({
   const live = data.prerequisites.filter((p) => p.status !== "rejected");
   const requires = live
     .filter((p) => p.concept_id === concept.id)
-    .map((p) => ({ concept: byId.get(p.requires_concept_id), status: p.status }))
-    .filter((r): r is { concept: Concept; status: typeof r.status } => !!r.concept);
+    .map((p) => ({ concept: byId.get(p.requires_concept_id), status: p.status, id: p.id, claimId: p.evidence_claim_id }))
+    .filter((r): r is { concept: Concept; status: typeof r.status; id: string; claimId: string | null } => !!r.concept);
   const neededFor = live
     .filter((p) => p.requires_concept_id === concept.id)
     .map((p) => byId.get(p.concept_id))
@@ -168,13 +169,26 @@ export function ConceptPanel({
       {requires.length === 0 && <p className="text-[14px] text-locked">Nenhum pré-requisito ainda.</p>}
       <ul className="m-0 list-none p-0 text-[14px]">
         {requires.map((r) => (
-          <li key={r.concept.id} className={ROW}>
-            <StateIcon state={r.concept.state} className="h-[14px] w-[14px] shrink-0" />
-            <span>{r.concept.label}</span>
+          <li key={r.concept.id} className="border-t border-[var(--border-subtle)] first:border-0">
+            <div className="flex items-center gap-2 py-2">
+              <StateIcon state={r.concept.state} className="h-[14px] w-[14px] shrink-0" />
+              <span>{r.concept.label}</span>
+              {r.status === "suggested" && (
+                <span className="rounded-full border border-purple/40 px-1.5 text-[12px] text-purple">sugerido</span>
+              )}
+              <span className="ml-auto text-[13px] text-locked">{stateLabel(r.concept.state)}</span>
+            </div>
             {r.status === "suggested" && (
-              <span className="rounded-full border border-purple/40 px-1.5 text-[12px] text-purple">sugerido</span>
+              <SuggestedLink
+                linkId={r.id}
+                conceptLabel={concept.label}
+                requiresLabel={r.concept.label}
+                claim={(typeof evidence !== "string" && evidence.find((c) => c.id === r.claimId)) || null}
+                evidenceLoaded={typeof evidence !== "string"}
+                projectId={projectId}
+                onChanged={onChanged}
+              />
             )}
-            <span className="ml-auto text-[13px] text-locked">{stateLabel(r.concept.state)}</span>
           </li>
         ))}
       </ul>
