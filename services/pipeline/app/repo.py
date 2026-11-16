@@ -133,6 +133,7 @@ class Repo(Protocol):
     def get_active_ai_rule(self, project_id: str) -> dict | None: ...
     # ── Árvore de conceitos (Sprint 9) ──────────────────────────────────
     def create_concept(self, project_id: str, label: str, created_by: str) -> dict: ...
+    def promote_concept(self, project_id: str, concept_id: str) -> bool: ...
     def get_claim(self, claim_id: str) -> dict | None: ...
     def list_branches(self, project_id: str) -> list[dict]: ...
     def create_branch(self, project_id: str, kind: str, label: str, position: int,
@@ -270,9 +271,10 @@ class InMemoryRepo:
         out = []
         for (pid, _), cid in self.concepts.items():
             if pid == project_id:
-                n = sum(1 for c in self.list_project_claims(project_id) if c["concept_id"] == cid)
-                out.append({"id": cid, "label": self.concept_labels[cid], "n_claims": n,
-                            "created_by": self.concept_created_by.get(cid, "ai")})
+                mine = [c for c in self.list_project_claims(project_id) if c["concept_id"] == cid]
+                out.append({"id": cid, "label": self.concept_labels[cid], "n_claims": len(mine),
+                            "created_by": self.concept_created_by.get(cid, "ai"),
+                            "sources": sorted({c["prompt_version"] for c in mine if c.get("prompt_version")})})
         return out
 
     def create_concept(self, project_id, label, created_by):
@@ -287,6 +289,13 @@ class InMemoryRepo:
         self.concept_labels[cid] = label.strip()
         self.concept_created_by[cid] = created_by
         return {"id": cid, "label": label.strip(), "created_by": created_by, "n_claims": 0}
+
+    def promote_concept(self, project_id, concept_id):
+        """The student chose this concept: it enters the tree even if it came from a heuristic."""
+        if not any(pid == project_id and cid == concept_id for (pid, _), cid in self.concepts.items()):
+            return False
+        self.concept_created_by[concept_id] = "user"
+        return True
 
     def get_claim(self, claim_id):
         return next((c for c in self.claims if c["id"] == claim_id), None)
@@ -1119,6 +1128,7 @@ class InMemoryRepo:
         }
 
 
+
 _PROJECT_COLS = "id, owner_id, title, work, institution, citation_style, deadline, weekly_hours, research_problem"
 
 
@@ -1321,11 +1331,12 @@ class PostgresRepo:
         with self._conn() as c:
             rows = c.execute(
                 "SELECT cl.id, cl.document_id, cl.concept_id, co.label, cl.statement, cl.quote, cl.page_no, "
-                "cl.verify_method, cl.scope, cl.certainty FROM claims cl LEFT JOIN concepts co ON co.id = cl.concept_id "
+                "cl.verify_method, cl.scope, cl.certainty, cl.prompt_version "
+                "FROM claims cl LEFT JOIN concepts co ON co.id = cl.concept_id "
                 "WHERE cl.document_id = %s::uuid ORDER BY cl.created_at", (document_id,),
             ).fetchall()
         keys = ["id", "document_id", "concept_id", "concept", "statement", "quote", "page_no", "verify_method",
-                "scope", "certainty"]
+                "scope", "certainty", "prompt_version"]
         return [{**dict(zip(keys, r)), "id": str(r[0]), "document_id": str(r[1]),
                  "concept_id": str(r[2]) if r[2] else None, "quote_verified": True} for r in rows]
 
@@ -1339,22 +1350,27 @@ class PostgresRepo:
     def list_project_claims(self, project_id):
         with self._conn() as c:
             rows = c.execute(
-                "SELECT cl.id, cl.document_id, cl.concept_id, co.label, cl.statement, cl.quote, cl.page_no "
+                "SELECT cl.id, cl.document_id, cl.concept_id, co.label, cl.statement, cl.quote, cl.page_no, "
+                "cl.certainty::text "
                 "FROM claims cl JOIN documents d ON d.id = cl.document_id "
                 "LEFT JOIN concepts co ON co.id = cl.concept_id "
                 "WHERE d.project_id = %s::uuid AND cl.concept_id IS NOT NULL", (project_id,),
             ).fetchall()
         return [{"id": str(r[0]), "document_id": str(r[1]), "concept_id": str(r[2]), "concept": r[3],
-                 "statement": r[4], "quote": r[5], "page_no": r[6], "quote_verified": True} for r in rows]
+                 "statement": r[4], "quote": r[5], "page_no": r[6], "quote_verified": True,
+                 "certainty": r[7] or "desconhecido"} for r in rows]
 
     def list_concepts(self, project_id):
         with self._conn() as c:
             rows = c.execute(
-                "SELECT co.id, co.label, count(cl.id) FROM concepts co LEFT JOIN claims cl ON cl.concept_id = co.id "
-                "WHERE co.project_id = %s::uuid AND co.merged_into IS NULL GROUP BY co.id, co.label "
-                "ORDER BY co.label", (project_id,),
+                "SELECT co.id, co.label, count(cl.id), co.created_by::text, "
+                "coalesce(array_remove(array_agg(DISTINCT cl.prompt_version), NULL), '{}') FROM concepts co "
+                "LEFT JOIN claims cl ON cl.concept_id = co.id "
+                "WHERE co.project_id = %s::uuid AND co.merged_into IS NULL "
+                "GROUP BY co.id, co.label, co.created_by ORDER BY co.label", (project_id,),
             ).fetchall()
-        return [{"id": str(r[0]), "label": r[1], "n_claims": r[2]} for r in rows]
+        return [{"id": str(r[0]), "label": r[1], "n_claims": r[2], "created_by": r[3],
+                 "sources": sorted(r[4] or [])} for r in rows]
 
     def list_edges(self, project_id):
         with self._conn() as c:
@@ -2707,3 +2723,285 @@ class PostgresRepo:
         rules = [self._item_row(r) for r in rows]
         rules.sort(key=lambda r: ai_rule_max_intensity(r.get("value")))
         return rules[0]
+
+    # ------------------------------------------------------------------ Árvore de conceitos (Sprint 9)
+
+    def create_concept(self, project_id: str, label: str, created_by: str) -> dict:
+        clean = label.strip()
+        with self._conn() as c:
+            existing = c.execute(
+                "SELECT co.id, co.label, count(cl.id), co.created_by::text "
+                "FROM concepts co LEFT JOIN claims cl ON cl.concept_id = co.id "
+                "WHERE co.project_id = %s::uuid AND lower(trim(co.label)) = lower(%s) AND co.merged_into IS NULL "
+                "GROUP BY co.id, co.label, co.created_by LIMIT 1",
+                (project_id, clean),
+            ).fetchone()
+            if existing:
+                return {"id": str(existing[0]), "label": existing[1], "n_claims": existing[2], "created_by": existing[3]}
+            row = c.execute(
+                "INSERT INTO concepts (project_id, label, created_by) "
+                "VALUES (%s::uuid, %s, %s::actor_type) RETURNING id, label, created_by::text",
+                (project_id, clean, created_by),
+            ).fetchone()
+        return {"id": str(row[0]), "label": row[1], "n_claims": 0, "created_by": row[2]}
+
+    def promote_concept(self, project_id: str, concept_id: str) -> bool:
+        with self._conn() as c:
+            row = c.execute(
+                "UPDATE concepts SET created_by = 'user'::actor_type "
+                "WHERE id = %s::uuid AND project_id = %s::uuid AND merged_into IS NULL RETURNING id",
+                (concept_id, project_id),
+            ).fetchone()
+        return row is not None
+
+    def get_claim(self, claim_id: str) -> dict | None:
+        with self._conn() as c:
+            r = c.execute(
+                "SELECT cl.id, cl.document_id, cl.concept_id, co.label, cl.statement, cl.quote, cl.page_no, "
+                "d.project_id, cl.quote_verified "
+                "FROM claims cl JOIN documents d ON d.id = cl.document_id "
+                "LEFT JOIN concepts co ON co.id = cl.concept_id "
+                "WHERE cl.id = %s::uuid",
+                (claim_id,),
+            ).fetchone()
+        if not r:
+            return None
+        return {
+            "id": str(r[0]),
+            "document_id": str(r[1]),
+            "concept_id": str(r[2]) if r[2] is not None else None,
+            "concept": r[3],
+            "statement": r[4],
+            "quote": r[5],
+            "page_no": r[6],
+            "project_id": str(r[7]),
+            "quote_verified": bool(r[8]),
+        }
+
+    @staticmethod
+    def _branch_row(r) -> dict:
+        return {
+            "id": str(r[0]),
+            "project_id": str(r[1]),
+            "kind": r[2],
+            "label": r[3],
+            "central_concept_id": str(r[4]) if r[4] is not None else None,
+            "position": r[5],
+            "created_at": r[6].isoformat() if hasattr(r[6], "isoformat") else r[6],
+        }
+
+    def list_branches(self, project_id: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT id, project_id, kind::text, label, central_concept_id, position, created_at "
+                "FROM tree_branches WHERE project_id = %s::uuid ORDER BY position, created_at",
+                (project_id,),
+            ).fetchall()
+        return [self._branch_row(r) for r in rows]
+
+    def create_branch(self, project_id: str, kind: str, label: str, position: int,
+                      central_concept_id: str | None = None) -> dict:
+        with self._conn() as c:
+            row = c.execute(
+                "INSERT INTO tree_branches (project_id, kind, label, central_concept_id, position) "
+                "VALUES (%s::uuid, %s::branch_kind, %s, %s::uuid, %s) "
+                "RETURNING id, project_id, kind::text, label, central_concept_id, position, created_at",
+                (project_id, kind, label, central_concept_id, position),
+            ).fetchone()
+        return self._branch_row(row)
+
+    def update_branch(self, project_id: str, branch_id: str, **fields) -> dict | None:
+        allowed = {"label": "label = %s", "central_concept_id": "central_concept_id = %s::uuid", "position": "position = %s"}
+        sets = []
+        params = []
+        for k, expr in allowed.items():
+            if k in fields:
+                sets.append(expr)
+                params.append(fields[k])
+        if not sets:
+            return next((b for b in self.list_branches(project_id) if b["id"] == branch_id), None)
+        params.extend([branch_id, project_id])
+        with self._conn() as c:
+            row = c.execute(
+                f"UPDATE tree_branches SET {', '.join(sets)} "
+                "WHERE id = %s::uuid AND project_id = %s::uuid "
+                "RETURNING id, project_id, kind::text, label, central_concept_id, position, created_at",
+                tuple(params),
+            ).fetchone()
+        return self._branch_row(row) if row else None
+
+    def delete_branch(self, project_id: str, branch_id: str) -> bool:
+        with self._conn() as c:
+            cur = c.execute(
+                "DELETE FROM tree_branches WHERE id = %s::uuid AND project_id = %s::uuid",
+                (branch_id, project_id),
+            )
+            return cur.rowcount > 0
+
+    @staticmethod
+    def _prereq_row(r) -> dict:
+        return {
+            "id": str(r[0]),
+            "project_id": str(r[1]),
+            "concept_id": str(r[2]),
+            "requires_concept_id": str(r[3]),
+            "status": r[4],
+            "created_by": r[5],
+            "evidence_claim_id": str(r[6]) if r[6] is not None else None,
+            "user_note": r[7],
+            "created_at": r[8].isoformat() if hasattr(r[8], "isoformat") else r[8],
+            "decided_at": r[9].isoformat() if hasattr(r[9], "isoformat") else r[9],
+        }
+
+    def list_prerequisites(self, project_id: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT id, project_id, concept_id, requires_concept_id, status::text, created_by::text, "
+                "evidence_claim_id, user_note, created_at, decided_at "
+                "FROM concept_prerequisites WHERE project_id = %s::uuid ORDER BY created_at",
+                (project_id,),
+            ).fetchall()
+        return [self._prereq_row(r) for r in rows]
+
+    def add_prerequisite(self, project_id: str, concept_id: str, requires_concept_id: str,
+                         created_by: str, evidence_claim_id: str | None = None) -> dict:
+        status = "confirmed" if created_by == "user" else "suggested"
+        with self._conn() as c:
+            row = c.execute(
+                "INSERT INTO concept_prerequisites "
+                "(project_id, concept_id, requires_concept_id, status, created_by, evidence_claim_id) "
+                "VALUES (%s::uuid, %s::uuid, %s::uuid, %s::edge_status, %s::actor_type, %s::uuid) "
+                "RETURNING id, project_id, concept_id, requires_concept_id, status::text, created_by::text, "
+                "evidence_claim_id, user_note, created_at, decided_at",
+                (project_id, concept_id, requires_concept_id, status, created_by, evidence_claim_id),
+            ).fetchone()
+        return self._prereq_row(row)
+
+    def update_prerequisite(self, project_id: str, prereq_id: str,
+                            status: str, user_note: str | None = None) -> dict | None:
+        with self._conn() as c:
+            row = c.execute(
+                "UPDATE concept_prerequisites SET status = %s::edge_status, user_note = %s, decided_at = now() "
+                "WHERE id = %s::uuid AND project_id = %s::uuid "
+                "RETURNING id, project_id, concept_id, requires_concept_id, status::text, created_by::text, "
+                "evidence_claim_id, user_note, created_at, decided_at",
+                (status, user_note, prereq_id, project_id),
+            ).fetchone()
+        return self._prereq_row(row) if row else None
+
+    def list_mastery(self, project_id: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT project_id, concept_id, status::text, method::text, note, updated_at "
+                "FROM concept_mastery WHERE project_id = %s::uuid",
+                (project_id,),
+            ).fetchall()
+        return [
+            {
+                "project_id": str(r[0]),
+                "concept_id": str(r[1]),
+                "status": r[2],
+                "method": r[3],
+                "note": r[4],
+                "updated_at": r[5].isoformat() if hasattr(r[5], "isoformat") else r[5],
+            }
+            for r in rows
+        ]
+
+    def set_mastery(self, project_id: str, concept_id: str, status: str,
+                    method: str, note: str | None = None) -> dict:
+        with self._conn() as c:
+            r = c.execute(
+                "INSERT INTO concept_mastery (project_id, concept_id, status, method, note, updated_at) "
+                "VALUES (%s::uuid, %s::uuid, %s::mastery_status, %s::mastery_method, %s, now()) "
+                "ON CONFLICT (project_id, concept_id) DO UPDATE "
+                "SET status = EXCLUDED.status, method = EXCLUDED.method, note = EXCLUDED.note, updated_at = now() "
+                "RETURNING project_id, concept_id, status::text, method::text, note, updated_at",
+                (project_id, concept_id, status, method, note),
+            ).fetchone()
+        return {
+            "project_id": str(r[0]),
+            "concept_id": str(r[1]),
+            "status": r[2],
+            "method": r[3],
+            "note": r[4],
+            "updated_at": r[5].isoformat() if hasattr(r[5], "isoformat") else r[5],
+        }
+
+    def clear_mastery(self, project_id: str, concept_id: str) -> bool:
+        with self._conn() as c:
+            cur = c.execute(
+                "DELETE FROM concept_mastery WHERE project_id = %s::uuid AND concept_id = %s::uuid",
+                (project_id, concept_id),
+            )
+            return cur.rowcount > 0
+
+    @staticmethod
+    def _sp_row(r) -> dict:
+        return {
+            "id": str(r[0]),
+            "project_id": str(r[1]),
+            "branch_id": str(r[2]) if r[2] is not None else None,
+            "term": r[3],
+            "origin": r[4],
+            "source_claim_id": str(r[5]) if r[5] is not None else None,
+            "status": r[6],
+            "resolved_concept_id": str(r[7]) if r[7] is not None else None,
+            "created_at": r[8].isoformat() if hasattr(r[8], "isoformat") else r[8],
+        }
+
+    def list_search_points(self, project_id: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT id, project_id, branch_id, term, origin::text, source_claim_id, status::text, "
+                "resolved_concept_id, created_at "
+                "FROM search_points WHERE project_id = %s::uuid ORDER BY created_at",
+                (project_id,),
+            ).fetchall()
+        return [self._sp_row(r) for r in rows]
+
+    def add_search_point(self, project_id: str, term: str, origin: str,
+                         branch_id: str | None = None,
+                         source_claim_id: str | None = None) -> dict:
+        with self._conn() as c:
+            existing = c.execute(
+                "SELECT id, project_id, branch_id, term, origin::text, source_claim_id, status::text, "
+                "resolved_concept_id, created_at "
+                "FROM search_points WHERE project_id = %s::uuid AND lower(term) = lower(%s) LIMIT 1",
+                (project_id, term),
+            ).fetchone()
+            if existing:
+                return self._sp_row(existing)
+            row = c.execute(
+                "INSERT INTO search_points (project_id, branch_id, term, origin, source_claim_id) "
+                "VALUES (%s::uuid, %s::uuid, %s, %s::search_point_origin, %s::uuid) "
+                "RETURNING id, project_id, branch_id, term, origin::text, source_claim_id, status::text, "
+                "resolved_concept_id, created_at",
+                (project_id, branch_id, term, origin, source_claim_id),
+            ).fetchone()
+        return self._sp_row(row)
+
+    def update_search_point(self, project_id: str, sp_id: str, **fields) -> dict | None:
+        allowed = {
+            "status": "status = %s::search_point_status",
+            "branch_id": "branch_id = %s::uuid",
+            "resolved_concept_id": "resolved_concept_id = %s::uuid",
+        }
+        sets = []
+        params = []
+        for k, expr in allowed.items():
+            if k in fields:
+                sets.append(expr)
+                params.append(fields[k])
+        if not sets:
+            return next((sp for sp in self.list_search_points(project_id) if sp["id"] == sp_id), None)
+        params.extend([sp_id, project_id])
+        with self._conn() as c:
+            row = c.execute(
+                f"UPDATE search_points SET {', '.join(sets)} "
+                "WHERE id = %s::uuid AND project_id = %s::uuid "
+                "RETURNING id, project_id, branch_id, term, origin::text, source_claim_id, status::text, "
+                "resolved_concept_id, created_at",
+                tuple(params),
+            ).fetchone()
+        return self._sp_row(row) if row else None

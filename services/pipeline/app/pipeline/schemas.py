@@ -55,3 +55,14 @@ class RelationCandidate(BaseModel):
     evidence_a_quote: str
     evidence_b_quote: str
     confidence: float = Field(ge=0, le=1)
+
+
+class RawConcept(BaseModel):
+    """What the LLM returns for each concept the text defines (extract_concepts.md)."""
+    term: str = Field(min_length=2, max_length=80)
+    quote: str = Field(min_length=20, max_length=400)
+    page: int | None = None
+
+
+class ConceptExtractionOutput(BaseModel):
+    concepts: list[RawConcept]

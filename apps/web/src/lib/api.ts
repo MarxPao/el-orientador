@@ -1434,6 +1434,7 @@ export type Concept = {
   requires_gate: boolean;
   created_by: string;
   n_claims: number;
+  sources?: string[];
 };
 
 export type ConceptBranch = {
@@ -1472,9 +1473,19 @@ export type ConceptSectionPath = {
   total: number;
 };
 
+/** A term kept out of the tree until the student adds it (T9.10): not a node, no state or tier. */
+export type ConceptCandidate = {
+  id: string;
+  label: string;
+  n_claims: number;
+  created_by: string;
+  sources: string[];
+};
+
 export type ConceptTreeData = {
   branches: ConceptBranch[];
   concepts: Concept[];
+  candidates: ConceptCandidate[];
   prerequisites: ConceptPrerequisite[];
   search_points: SearchPoint[];
   sections: ConceptSectionPath[];

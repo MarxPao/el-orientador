@@ -3,6 +3,7 @@
 Endpoints:
   GET    /projects/{id}/concept-tree          — árvore completa
   POST   /projects/{id}/concepts              — cria conceito (dedupe por rótulo)
+  (promote / extract de candidatos: routers/concept_candidates.py)
   POST   /projects/{id}/branches              — cria ramo de tema (máx. 4)
   PATCH  /projects/{id}/branches/{bid}        — edita ramo
   DELETE /projects/{id}/branches/{bid}        — remove ramo de tema (Método não apaga)
@@ -19,6 +20,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel
 
 from ._ctx import AppCtx
+from ..concept_quality import is_tree_concept, split_concepts
 from ..concept_tree import (
     METHOD_BRANCH_LABEL,
     MAX_THEME_BRANCHES,
@@ -106,6 +108,20 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:
     def _tree_error(exc: TreeRuleViolation) -> HTTPException:
         return HTTPException(status.HTTP_409_CONFLICT, str(exc))
 
+    def _check_central(project_id: str, central_id: str | None, branch_id: str | None = None) -> None:
+        """A branch's central concept is a tree concept of this project and central to one branch only."""
+        if not central_id:
+            return
+        concept = next((c for c in ctx.repo.list_concepts(project_id) if c["id"] == central_id), None)
+        if not concept:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Conceito central não encontrado neste projeto.")
+        if not is_tree_concept(concept):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                "Adicione o conceito à árvore antes de torná-lo central.")
+        if any(b.get("central_concept_id") == central_id and b["id"] != branch_id
+               for b in ctx.repo.list_branches(project_id)):
+            raise HTTPException(status.HTTP_409_CONFLICT, "Esse conceito já é central de outro ramo.")
+
     def _ensure_method_branch(project_id: str) -> None:
         branches = ctx.repo.list_branches(project_id)
         if not any(b["kind"] == "method" for b in branches):
@@ -115,7 +131,8 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:
     def _build_tree(project_id: str) -> dict:
         _ensure_method_branch(project_id)
         branches = ctx.repo.list_branches(project_id)
-        concepts = ctx.repo.list_concepts(project_id)
+        # Only terms the sources list or define (or the student created) are tree nodes; the rest are candidates.
+        concepts, candidates = split_concepts(ctx.repo.list_concepts(project_id))
         all_prereqs = ctx.repo.list_prerequisites(project_id)
         mastery_list = ctx.repo.list_mastery(project_id)
         mastery = {m["concept_id"]: m for m in mastery_list}
@@ -147,6 +164,7 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:
         return {
             "branches": branches,
             "concepts": concept_dicts,
+            "candidates": candidates,
             "prerequisites": visible_prereqs,
             "search_points": open_sps,
             "sections": spaths,
@@ -194,6 +212,7 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:
                     status.HTTP_409_CONFLICT,
                     f"Máximo de {MAX_THEME_BRANCHES} ramos de tema por projeto.",
                 )
+        _check_central(project_id, body.central_concept_id)
         return ctx.repo.create_branch(project_id, body.kind, body.label,
                                       body.position, body.central_concept_id)
 
@@ -208,6 +227,7 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:
     ):
         ctx.owned_project(user, project_id)
         updates = body.model_dump(exclude_none=True)
+        _check_central(project_id, updates.get("central_concept_id"), branch_id)
         result = ctx.repo.update_branch(project_id, branch_id, **updates)
         if not result:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Ramo não encontrado.")
@@ -310,9 +330,9 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:
         all_prereqs = ctx.repo.list_prerequisites(project_id)
         mastery_list = ctx.repo.list_mastery(project_id)
         mastery = {m["concept_id"]: m for m in mastery_list}
-        concepts = ctx.repo.list_concepts(project_id)
+        concepts, _candidates = split_concepts(ctx.repo.list_concepts(project_id))
         concept_ids = [c["id"] for c in concepts]
-        active = [p for p in all_prereqs if p["status"] != "rejected"]
+        active =[p for p in all_prereqs if p["status"] != "rejected"]
         states = compute_states(concept_ids, active, mastery)
         state = states.get(concept_id, "available")
 

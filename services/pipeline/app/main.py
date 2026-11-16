@@ -28,7 +28,7 @@ from .repo import InMemoryRepo, PostgresRepo, Repo
 from .llm_gateway import wrap as wrap_llm
 
 from .routers._ctx import AppCtx
-from .routers import auth, projects, library, map, tree, sections, authorship, advisor, analysis, repositories, defense, export, cohort, contract, opportunities, concept_tree
+from .routers import auth, projects, library, map, tree, sections, authorship, advisor, analysis, repositories, defense, export, cohort, contract, opportunities, concept_tree, concept_candidates
 from .main_models import _LOGIN_FAILS, _login_failed, _login_lock_remaining
 
 
@@ -159,6 +159,7 @@ def create_app(
     contract.register_routes(app, ctx)
     opportunities.register_routes(app, ctx)
     concept_tree.register_routes(app, ctx)
+    concept_candidates.register_routes(app, ctx)
 
     return app
 

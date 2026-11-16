@@ -43,8 +43,12 @@ def setup(tmp_path, *llm_responses):
     return repo, client, h, pid
 
 
+NO_CONCEPTS = {"concepts": []}  # the extract_concepts call each document now makes after its claims
+
+
 def extraction():
-    return [{"claims": [c("Aprendizagem significativa", Q1)]}, {"claims": [c("Conhecimento prévio", Q2)]}]
+    return [{"claims": [c("Aprendizagem significativa", Q1)]}, NO_CONCEPTS,
+            {"claims": [c("Conhecimento prévio", Q2)]}, NO_CONCEPTS]
 
 
 def test_map_lists_concepts_without_edges_initially(tmp_path):

@@ -65,6 +65,13 @@ Objetivo: transformar a árvore de progresso linear num mapa de pré-requisitos 
 - [x] T9.4 `app/repo.py`: métodos `create_concept`, `get_claim`, `list/create/update/delete_branch`, `list/add/update_prerequisite`, `list/set/clear_mastery`, `list/add/update_search_point`. InMemoryRepo implementado; PostgresRepo aguarda `TEST_DATABASE_URL`.
 - [x] T9.5 `app/routers/concept_tree.py` registrado em `main.py`: GET `/concept-tree`, POST/PATCH/DELETE `/branches`, POST `/concepts`, POST/PATCH `/prerequisites`, PUT `/mastery`, POST/PATCH `/search-points`.
 
+### Fase 1b — Qualidade dos conceitos (a árvore precisa de conceitos de verdade)
+Diagnóstico (2026-11-15): os conceitos de um projeto real eram rótulos inventados pelo extrator determinístico (`extract_verified_passages_deterministic`: duas primeiras palavras longas de cada frase, ex. "Conclui portanto"), sem nenhuma exigência de que a fonte defina o termo.
+- [x] T9.10 `app/concept_quality.py`: porta de qualidade (proveniência + formato do rótulo). Conceito só entra na árvore se foi criado pelo aluno, veio de fonte de nível conceito (palavras-chave do autor, padrão de definição, `extract_concepts`) ou é de LLM e passa no formato (1 a 4 palavras, sem conectivos nas pontas). Os demais viram `candidates` em `GET /concept-tree` (rebaixados, não apagados). Aceite: os 15 rótulos do projeto real viram casos negativos em teste; nada é apagado.
+- [x] T9.11 Extrator determinístico de conceitos (sem LLM): palavras-chave do autor ("Palavras-chave: A; B; C") e padrões de definição ("denominado X", "chamado X", "X é definido como"). Cada conceito leva trecho literal verificado por `verify_quote` e página. Integrado a `stage_extract` e a `POST /projects/{id}/concepts/extract` (documentos já existentes). Aceite: pytest; nenhum conceito sem trecho verificado.
+- [x] T9.12 `prompts/extract_concepts.md` (v0.1) + `extract_concepts()`: o LLM devolve só termos que o documento define ou explica, em sintagma nominal de até 4 palavras, com trecho literal conferido por código. Registro em `ai_usage_log`. Aceite: avaliação do `docs/06-EVALUATION.md`.
+- [x] T9.13 Tela: conceitos candidatos e escolha de 2 a 4 conceitos centrais (cria ramos de tema); "Sem ramo" explícito; painel com "Definição nas suas fontes" (trechos verificados); pré-requisito manual por combobox.
+
 ### Fase 2 — IA com evidência
 - [ ] T9.6 `prompts/suggest_search_points.md` + `prompts/suggest_prerequisites.md` (trecho verificado). Aceite: avaliação do `docs/06-EVALUATION.md` passa.
 

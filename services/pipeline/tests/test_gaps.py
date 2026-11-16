@@ -76,13 +76,16 @@ def test_run_searches_tolerates_service_failures():
     assert all(s["status"] == "failed" for s in searches)
 
 
+NO_CONCEPTS = {"concepts": []}  # the extract_concepts call each document now makes
+
+
 def setup_project_with_3_concepts(tmp_path):
     repo = InMemoryRepo()
     storage = tmp_path / "st"
     llm = FakeLLM(
-        {"claims": [c("Aprendizagem significativa", Q1)]},
-        {"claims": [c("Conhecimento prévio", Q2)]},
-        {"claims": [c("Motivação", Q3)]},
+        {"claims": [c("Aprendizagem significativa", Q1)]}, NO_CONCEPTS,  # claims, then extract_concepts
+        {"claims": [c("Conhecimento prévio", Q2)]}, NO_CONCEPTS,
+        {"claims": [c("Motivação", Q3)]}, NO_CONCEPTS,
         CLS,
         IMPLICA,
     )

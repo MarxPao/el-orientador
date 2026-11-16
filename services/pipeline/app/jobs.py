@@ -26,8 +26,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Protocol
 
+from .concept_quality import is_concept_claim, store_deterministic_concepts
 from .llm_gateway import call_json, text_schema
 from .pipeline.extract import extract_claims
+from .pipeline.extract_concepts import store_llm_concepts
 from .pipeline.llm import LLMClient
 from .repo import Repo
 from .search import chunk_pages
@@ -360,12 +362,15 @@ def stage_extract(
     doc = repo.get_document(document_id)
     if not doc:
         return None
-    if repo.list_claims(document_id):  # a previous attempt already saved them: do not duplicate
+    pages = repo.get_pages(document_id)
+    # Concepts the author lists or defines need no LLM. Claims saved only for them do not count below.
+    if pages:
+        store_deterministic_concepts(repo, document_id, pages, doc["title"])
+    if any(not is_concept_claim(c) for c in repo.list_claims(document_id)):  # a previous attempt saved them
         nxt = STAGE_SUMMARIZE if llm_factory() is not None else None
         repo.update_document(document_id, status="extracted", stage=nxt)
         return nxt
     client = llm_factory()
-    pages = repo.get_pages(document_id)
     if client is None or not pages:
         repo.update_document(document_id, stage=None)
         return None
@@ -385,6 +390,10 @@ def stage_extract(
     # only verified claims are persisted; rejected ones are discarded (counts only)
     repo.add_claims(document_id, [c.model_dump(mode="json") for c in result["accepted"]], model,
                     result["prompt_version"])
+    try:  # concepts the text defines: a failure here must not fail the claim extraction
+        store_llm_concepts(repo, doc, pages, client)
+    except Exception as exc:
+        log.warning("concept extraction skipped for %s: %s", document_id, type(exc).__name__)
     repo.update_document(
         document_id,
         status="extracted",
