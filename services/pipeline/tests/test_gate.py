@@ -71,6 +71,65 @@ def test_gate_without_llm_refuses_instead_of_faking_approval():
     assert r_skip.json()["outcome"] == "pular"
 
 
+def test_gate_offline_structured_mode_evaluates_and_unlocks():
+    c, repo = make_client()
+    headers, pid = register_and_create_project(c)
+
+    # Short first answer asks for elaboration without unlocking
+    r_short = c.post(
+        f"/projects/{pid}/tree/nodes/tema_delimitacao/gate",
+        json={"user_input": "IA na agricultura.", "history": [], "mode": "offline"},
+        headers=headers,
+    )
+    assert r_short.status_code == 200
+    assert r_short.json()["done"] is False
+    assert r_short.json()["rubric_scores"] is None
+    assert r_short.json()["evaluation_mode"] == "offline_structured"
+
+    # Substantive first turn + substantive second turn releases node & unlocks next
+    first_ans = (
+        "Vou investigar a detecção precoce de ferrugem asiática em lavouras de soja no Mato Grosso "
+        "por imagens de drone comparando modelos leves."
+    )
+    r1 = c.post(
+        f"/projects/{pid}/tree/nodes/tema_delimitacao/gate",
+        json={"user_input": first_ans, "history": [], "mode": "offline"},
+        headers=headers,
+    )
+    assert r1.status_code == 200
+    assert r1.json()["done"] is False
+
+    second_ans = (
+        "Delimitei a janela de coleta à safra 2024/2025 com base em Embrapa (2023) e Silva (2022), "
+        "contrastando acurácia e custo computacional em campo."
+    )
+    history = [
+        {"role": "assistant", "content": "Qual é a sua decisão?"},
+        {"role": "user", "content": first_ans},
+        {"role": "assistant", "content": r1.json()["message_to_student"]},
+    ]
+    r2 = c.post(
+        f"/projects/{pid}/tree/nodes/tema_delimitacao/gate",
+        json={"user_input": second_ans, "history": history, "mode": "offline"},
+        headers=headers,
+    )
+    assert r2.status_code == 200
+    d2 = r2.json()
+    assert d2["done"] is True
+    assert d2["outcome"] == "liberar"
+    assert d2["rubric_scores"] is None
+    assert d2["evaluation_mode"] == "offline_structured"
+
+    tree = c.get(f"/projects/{pid}/tree", headers=headers).json()
+    tema_node = next(n for n in tree["nodes"] if n["key"] == "tema_delimitacao")
+    problema_node = next(n for n in tree["nodes"] if n["key"] == "problema_pesquisa")
+    assert tema_node["status"] == "done"
+    assert problema_node["status"] == "available"
+
+    logs = repo.list_ai_usage(pid)
+    assert any(l["action"] == "gate" and l["model"] == "offline_structured" for l in logs)
+
+
 def test_gate_llm_outage_returns_503_and_opens_circuit():
     class FailingLLM:
         model = "failing"

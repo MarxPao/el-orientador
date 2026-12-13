@@ -78,3 +78,80 @@ def run_gate_turn(
     result = call_json(client, system, prompt, GATE_SCHEMA, operation="gate")
     result["prompt_version"] = version
     return result
+
+
+def run_gate_turn_offline(
+    node_title: str,
+    node_description: str,
+    gate_criteria: str,
+    history: list[dict[str, str]],
+    user_input: str,
+) -> dict[str, Any]:
+    """Structured Socratic rubric check without LLM.
+
+    Never fabricates numeric scores (`rubric_scores=None`); records the student's written
+    justifications in `gate_attempts` for the human advisor to review.
+    """
+    prior_user_turns = [t for t in history if t.get("role") == "user"]
+    answer = user_input.strip()
+    total_chars = sum(len(t.get("content", "").strip()) for t in prior_user_turns) + len(answer)
+    criteria = gate_criteria or node_description or "atender aos requisitos da etapa"
+
+    if len(prior_user_turns) == 0:
+        if len(answer) < 40:
+            msg = (
+                f"Sua resposta inicial sobre '{node_title}' está curta ({len(answer)} caracteres). "
+                f"Detalhe melhor a sua decisão considerando o critério da etapa: {criteria}"
+            )
+        else:
+            msg = (
+                f"Registro inicial anotado para '{node_title}'. Agora fundamente em uma segunda resposta: "
+                f"quais evidências bibliográficas (autores/trechos) ou argumentos metodológicos sustentam essa "
+                f"decisão frente ao critério ({criteria})?"
+            )
+        return {
+            "message_to_student": msg,
+            "done": False,
+            "rubric_scores": None,
+            "evaluation_mode": "offline_structured",
+            "prompt_version": "socratic_gate_offline_v0.1",
+        }
+
+    if len(answer) >= 40 and total_chars >= 120:
+        return {
+            "message_to_student": (
+                "Registro estruturado concluído (modo sem IA). Suas justificativas ficaram gravadas "
+                "na transcrição da etapa para revisão do orientador e a etapa foi liberada."
+            ),
+            "done": True,
+            "outcome": "liberar",
+            "rubric_scores": None,
+            "guidance": "Validação registrada em modo estruturado sem IA; a transcrição completa consta no relatório do orientador.",
+            "evaluation_mode": "offline_structured",
+            "prompt_version": "socratic_gate_offline_v0.1",
+        }
+
+    if len(prior_user_turns) >= 2:
+        return {
+            "message_to_student": (
+                "As respostas registradas ainda estão breves para atender ao critério da etapa. "
+                "Aprofunde sua justificativa e tente novamente."
+            ),
+            "done": True,
+            "outcome": "revisar",
+            "rubric_scores": None,
+            "guidance": f"Critério da etapa: {criteria}",
+            "evaluation_mode": "offline_structured",
+            "prompt_version": "socratic_gate_offline_v0.1",
+        }
+
+    return {
+        "message_to_student": (
+            f"Aproxime mais a resposta do critério da etapa ({criteria}): explique concretamente "
+            f"o recorte adotado e como as fontes da sua biblioteca o sustentam."
+        ),
+        "done": False,
+        "rubric_scores": None,
+        "evaluation_mode": "offline_structured",
+        "prompt_version": "socratic_gate_offline_v0.1",
+    }

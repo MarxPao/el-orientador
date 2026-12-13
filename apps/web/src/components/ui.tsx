@@ -429,8 +429,8 @@ export function AuthorshipPrismBar({
         </span>
 
         {isEmpty ? (
-          <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-borda bg-paper px-2.5 py-0.5 text-[13px] font-medium text-locked">
-            <span>Sem texto registrado</span>
+          <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-dashed border-purple/60 bg-paper px-2.5 py-0.5 text-[13px] font-medium text-purple">
+            <span>Indisponível (sem texto registrado)</span>
           </span>
         ) : prism.requires_disclosure ? (
           <span className="inline-flex items-center gap-1.5 rounded-[6px] bg-orange px-2.5 py-0.5 text-[13px] font-bold text-ink">

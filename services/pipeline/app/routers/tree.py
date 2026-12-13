@@ -7,7 +7,7 @@ from __future__ import annotations
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
 
-from ..gate import run_gate_turn
+from ..gate import run_gate_turn, run_gate_turn_offline
 from ..llm_gateway import LLMUnavailable
 from ..schedule import calculate_schedule
 from ..tree import initial_nodes, load_template, merge_template_with_nodes, resolve_node_states
@@ -129,28 +129,39 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:  # noqa: C901
                 "attempt_id": attempt["id"],
             }
 
-        if ctx.client is None:
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, GATE_NO_LLM_MSG)
-
-        all_nodes = ctx.repo.get_progress_nodes(project_id)
-        done_nodes = [n["node_key"] for n in all_nodes if n["status"] in ("done", "skipped")]
-        prev = (
-            f"Etapas concluídas ou puladas: {', '.join(done_nodes)}"
-            if done_nodes
-            else "Nenhuma etapa concluída anteriormente."
-        )
-        try:
-            result = run_gate_turn(
-                client=ctx.client,
-                work_type=project.get("work", "tcc"),
+        if body.mode == "offline":
+            result = run_gate_turn_offline(
                 node_title=node_def["title"],
                 node_description=node_def.get("description", ""),
-                previous_decisions=prev,
+                gate_criteria=node_def.get("gate_criteria", ""),
                 history=body.history,
                 user_input=body.user_input,
             )
-        except LLMUnavailable:
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, LLM_DOWN_MSG)
+            used_model = "offline_structured"
+        else:
+            if ctx.client is None:
+                raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, GATE_NO_LLM_MSG)
+
+            all_nodes = ctx.repo.get_progress_nodes(project_id)
+            done_nodes = [n["node_key"] for n in all_nodes if n["status"] in ("done", "skipped")]
+            prev = (
+                f"Etapas concluídas ou puladas: {', '.join(done_nodes)}"
+                if done_nodes
+                else "Nenhuma etapa concluída anteriormente."
+            )
+            try:
+                result = run_gate_turn(
+                    client=ctx.client,
+                    work_type=project.get("work", "tcc"),
+                    node_title=node_def["title"],
+                    node_description=node_def.get("description", ""),
+                    previous_decisions=prev,
+                    history=body.history,
+                    user_input=body.user_input,
+                )
+            except LLMUnavailable:
+                raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, LLM_DOWN_MSG)
+            used_model = getattr(ctx.client, "model", None)
 
         new_transcript = body.history + [
             {"role": "user", "content": body.user_input},
@@ -165,7 +176,7 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:  # noqa: C901
         )
         ctx.repo.log_ai_usage(
             project_id, "gate", node["id"],
-            getattr(ctx.client, "model", None),
+            used_model,
             result.get("prompt_version"),
         )
 

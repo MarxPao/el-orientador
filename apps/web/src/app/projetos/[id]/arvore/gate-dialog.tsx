@@ -31,6 +31,27 @@ export function GateDialog({
   // Skip warning state
   const [showSkipConfirm, setShowSkipConfirm] = useState(initialShowSkip);
   const [skipReason, setSkipReason] = useState("");
+  const [gateMode, setGateMode] = useState<"ai" | "offline">("ai");
+  const [llmConfigured, setLlmConfigured] = useState<boolean | null>(null);
+  const [lastFailedInput, setLastFailedInput] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api<{ llm_configured: boolean; llm_available: boolean }>("/capabilities")
+      .then((caps) => {
+        if (cancelled) return;
+        setLlmConfigured(caps.llm_configured);
+        if (!caps.llm_configured || !caps.llm_available) {
+          setGateMode("offline");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLlmConfigured(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -85,9 +106,11 @@ export function GateDialog({
           user_input: currentText,
           history,
           skip: false,
+          mode: gateMode,
         },
       });
 
+      setLastFailedInput(null);
       setResult(res);
       setHistory((prev) => [...prev, { role: "assistant", content: res.message_to_student }]);
 
@@ -95,6 +118,8 @@ export function GateDialog({
         onComplete();
       }
     } catch (err) {
+      setLastFailedInput(currentText);
+      setHistory(history);
       setError(err instanceof Error ? err.message : "Erro ao enviar resposta ao orientador.");
     } finally {
       setLoading(false);
@@ -165,6 +190,17 @@ export function GateDialog({
             <span>{node.gate_criteria}</span>
           </div>
 
+          {gateMode === "offline" && (
+            <div className="rounded-[12px] border border-purple/35 bg-skipped-bg/55 px-4 py-3 text-[14px] leading-relaxed text-ink">
+              <strong className="text-purple">
+                {llmConfigured === false
+                  ? "IA não configurada neste ambiente. "
+                  : "Modo estruturado sem IA ativo. "}
+              </strong>
+              Você está usando o roteiro estruturado sem IA: suas justificativas ficam registradas para revisão do orientador.
+            </div>
+          )}
+
           {/* Conversation Transcript */}
           <div className="space-y-4 pt-1">
             {history.map((msg, i) =>
@@ -206,7 +242,26 @@ export function GateDialog({
             </div>
           )}
 
-          {error && <AlertBanner variant="error">{error}</AlertBanner>}
+          {error && (
+            <div className="space-y-2">
+              <AlertBanner variant="error">{error}</AlertBanner>
+              {gateMode === "ai" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGateMode("offline");
+                    setError(null);
+                    if (lastFailedInput && !userInput.trim()) {
+                      setUserInput(lastFailedInput);
+                    }
+                  }}
+                  className="inline-flex min-h-[40px] items-center rounded-[8px] border border-purple bg-superficie px-3.5 text-[14px] font-bold text-purple hover:bg-skipped-bg transition cursor-pointer"
+                >
+                  Continuar no modo estruturado sem IA
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Skip Warning Section (texto e registro inalterados conforme solicitado) */}
           {showSkipConfirm && !isCompleted && (
@@ -219,10 +274,11 @@ export function GateDialog({
                 registrada no seu relatório formal ao orientador humano como &quot;etapa pulada sem validação socrática&quot;.
               </p>
               <div>
-                <label className="block text-[15px] font-medium text-ink mb-1.5">
+                <label htmlFor="gate-skip-reason" className="block text-[15px] font-medium text-ink mb-1.5">
                   Motivo ou justificativa do pulo:
                 </label>
                 <input
+                  id="gate-skip-reason"
                   type="text"
                   value={skipReason}
                   onChange={(e) => setSkipReason(e.target.value)}
@@ -267,7 +323,11 @@ export function GateDialog({
           ) : (
             <form onSubmit={handleSend} className="space-y-3">
               <div className="flex flex-col sm:flex-row gap-3">
+                <label htmlFor="gate-response-input" className="sr-only">
+                  Sua resposta e justificativa
+                </label>
                 <textarea
+                  id="gate-response-input"
                   rows={2}
                   value={userInput}
                   disabled={loading}

@@ -135,22 +135,28 @@ export default function EntrarPage() {
 
           <form onSubmit={onSubmit} className="space-y-5">
             {mode === "register" && (
-              <label className="block text-[15px] font-medium text-ink">
-                Nome{" "}
-                <span className="font-normal text-locked">(opcional)</span>
+              <div>
+                <label htmlFor="auth-name" className="block text-[15px] font-medium text-ink">
+                  Nome{" "}
+                  <span className="font-normal text-locked">(opcional)</span>
+                </label>
                 <input
+                  id="auth-name"
                   name="name"
                   maxLength={120}
                   autoComplete="name"
                   className={inputClass}
                   placeholder="Como prefere ser chamado"
                 />
-              </label>
+              </div>
             )}
 
-            <label className="block text-[15px] font-medium text-ink">
-              E-mail
+            <div>
+              <label htmlFor="auth-email" className="block text-[15px] font-medium text-ink">
+                E-mail
+              </label>
               <input
+                id="auth-email"
                 ref={emailRef}
                 name="email"
                 type="email"
@@ -160,14 +166,17 @@ export default function EntrarPage() {
                 className={inputClass}
                 placeholder="voce@universidade.edu.br"
               />
-            </label>
+            </div>
 
-            <label className="block text-[15px] font-medium text-ink">
-              Senha{" "}
-              {mode === "register" && (
-                <span className="font-normal text-locked">(mínimo de 8 caracteres)</span>
-              )}
+            <div>
+              <label htmlFor="auth-password" className="block text-[15px] font-medium text-ink">
+                Senha{" "}
+                {mode === "register" && (
+                  <span className="font-normal text-locked">(mínimo de 8 caracteres)</span>
+                )}
+              </label>
               <input
+                id="auth-password"
                 name="password"
                 type="password"
                 required
@@ -176,7 +185,7 @@ export default function EntrarPage() {
                 className={inputClass}
                 placeholder={mode === "login" ? "Sua senha" : "Crie uma senha segura"}
               />
-            </label>
+            </div>
 
             {error && (
               <AlertBanner variant="error">{error}</AlertBanner>

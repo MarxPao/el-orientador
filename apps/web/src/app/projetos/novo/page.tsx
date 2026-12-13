@@ -17,6 +17,7 @@ interface ProjectDraft {
   citation_style: string;
   deadline: string;
   weekly_hours: string;
+  research_problem: string;
 }
 
 interface RefEntry {
@@ -25,6 +26,7 @@ interface RefEntry {
   type: "text" | "pdf";
   file?: File;
   status: "pending" | "processing" | "done" | "error";
+  statusNote?: string;
   errorMsg?: string;
   result?: { id: string; title: string };
 }
@@ -168,6 +170,7 @@ export default function NovoProjetoPage() {
     citation_style: "abnt",
     deadline: "",
     weekly_hours: "",
+    research_problem: "",
   });
 
   // Created project id (set after step 1 submit)
@@ -178,8 +181,7 @@ export default function NovoProjetoPage() {
   const [refText, setRefText] = useState("");
   const [refs, setRefs] = useState<RefEntry[]>([]);
 
-  // Step 3 processing log
-  const [processingLog, setProcessingLog] = useState<string[]>([]);
+  // Step 3 processing status
   const [allDone, setAllDone] = useState(false);
 
   // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -242,6 +244,7 @@ export default function NovoProjetoPage() {
           citation_style: draft.citation_style,
           deadline: draft.deadline || null,
           weekly_hours: draft.weekly_hours ? Number(draft.weekly_hours) : null,
+          research_problem: draft.research_problem.trim() || null,
         },
       });
       setProjectId(created.id);
@@ -274,8 +277,6 @@ export default function NovoProjetoPage() {
       setToken(authTokenRef.current);
     }
     setAllDone(false);
-    const log: string[] = [];
-    let successCount = refs.filter((r) => r.status === "done").length;
 
     for (const ref of refs) {
       if (ref.status === "done") continue;
@@ -283,62 +284,72 @@ export default function NovoProjetoPage() {
         setToken(authTokenRef.current);
       }
       setRefs((prev) =>
-        prev.map((r) => (r.id === ref.id ? { ...r, status: "processing" } : r))
+        prev.map((r) =>
+          r.id === ref.id ? { ...r, status: "processing", statusNote: "Enviando…" } : r
+        )
       );
 
       if (ref.type === "pdf" && ref.file) {
-        log.push(`Enviando PDF: ${ref.file.name}…`);
-        setProcessingLog([...log]);
         try {
           const uploaded = await uploadDocumentPdf(projectId, ref.file, undefined);
-          log.push(`   [OK] Recebido como "${uploaded.title}". Dissecando trechos…`);
-          setProcessingLog([...log]);
-          await api(`/projects/${projectId}/documents/${uploaded.id}/dissect`, { method: "POST" });
-          log.push(`   [OK] Análise completa — trechos classificados e indexados.`);
-          setProcessingLog([...log]);
-          successCount += 1;
           setRefs((prev) =>
             prev.map((r) =>
-              r.id === ref.id ? { ...r, status: "done", result: { id: uploaded.id, title: uploaded.title } } : r
+              r.id === ref.id
+                ? { ...r, statusNote: `Recebido como "${uploaded.title}". Dissecando trechos…` }
+                : r
+            )
+          );
+          await api(`/projects/${projectId}/documents/${uploaded.id}/dissect`, { method: "POST" });
+          setRefs((prev) =>
+            prev.map((r) =>
+              r.id === ref.id
+                ? {
+                    ...r,
+                    status: "done",
+                    statusNote: "Trechos classificados e indexados.",
+                    result: { id: uploaded.id, title: uploaded.title },
+                  }
+                : r
             )
           );
         } catch (err) {
           const msg = err instanceof Error ? err.message : "Erro desconhecido";
-          log.push(`   [ERRO] Falha: ${msg}`);
-          setProcessingLog([...log]);
           setRefs((prev) =>
-            prev.map((r) => (r.id === ref.id ? { ...r, status: "error", errorMsg: msg } : r))
+            prev.map((r) =>
+              r.id === ref.id ? { ...r, status: "error", statusNote: undefined, errorMsg: msg } : r
+            )
           );
         }
       } else if (ref.type === "text") {
-        log.push(`Processando referência: ${ref.raw.slice(0, 60)}…`);
-        setProcessingLog([...log]);
+        setRefs((prev) =>
+          prev.map((r) =>
+            r.id === ref.id ? { ...r, statusNote: "Buscando metadados…" } : r
+          )
+        );
         try {
           // Send raw citation string to the bibliography endpoint
           const result = await api<{ id: string; title: string }>(
             `/projects/${projectId}/documents/import-citation`,
             { method: "POST", body: { raw_citation: ref.raw, citation_style: draft.citation_style } }
           );
-          log.push(`   [OK] Importada: "${result.title}"`);
-          setProcessingLog([...log]);
-          successCount += 1;
           setRefs((prev) =>
-            prev.map((r) => (r.id === ref.id ? { ...r, status: "done", result } : r))
+            prev.map((r) =>
+              r.id === ref.id
+                ? { ...r, status: "done", statusNote: "Referência importada.", result }
+                : r
+            )
           );
         } catch (err) {
           const msg = err instanceof Error ? err.message : "Erro desconhecido";
-          log.push(`   [ERRO] Falha: ${msg}`);
-          setProcessingLog([...log]);
           setRefs((prev) =>
-            prev.map((r) => (r.id === ref.id ? { ...r, status: "error", errorMsg: msg } : r))
+            prev.map((r) =>
+              r.id === ref.id ? { ...r, status: "error", statusNote: undefined, errorMsg: msg } : r
+            )
           );
         }
       }
     }
 
-    log.push("─────────────────────────────────────");
-    log.push(`Concluído: ${successCount} de ${refs.length} referências processadas com sucesso.`);
-    setProcessingLog([...log]);
     setAllDone(true);
   }, [projectId, refs, draft.citation_style]);
 
@@ -390,9 +401,12 @@ export default function NovoProjetoPage() {
           <form onSubmit={handleCreateProject} className="space-y-5">
             <div className="sheet-elevated rounded-[16px] p-6 sm:p-8 space-y-5">
 
-              <label className="block text-[15px] font-medium text-ink">
-                Título do trabalho <span className="text-brand-red">*</span>
+              <div>
+                <label htmlFor="project-title" className="block text-[15px] font-medium text-ink">
+                  Título do trabalho <span className="text-brand-red">*</span>
+                </label>
                 <input
+                  id="project-title"
                   name="title"
                   required
                   minLength={3}
@@ -402,13 +416,16 @@ export default function NovoProjetoPage() {
                   className={inputCls}
                   placeholder="Ex: Análise da política fiscal brasileira 2020–2024"
                 />
-              </label>
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <label className="block text-[15px] font-medium text-ink">
-                  Tipo de trabalho <span className="text-brand-red">*</span>
+                <div>
+                  <label htmlFor="project-work" className="block text-[15px] font-medium text-ink">
+                    Tipo de trabalho <span className="text-brand-red">*</span>
+                  </label>
                   <span className="relative mt-1.5 block">
                     <select
+                      id="project-work"
                       name="work"
                       required
                       value={draft.work}
@@ -423,12 +440,15 @@ export default function NovoProjetoPage() {
                       <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                   </span>
-                </label>
+                </div>
 
-                <label className="block text-[15px] font-medium text-ink">
-                  Norma de citação <span className="text-brand-red">*</span>
+                <div>
+                  <label htmlFor="project-citation-style" className="block text-[15px] font-medium text-ink">
+                    Norma de citação <span className="text-brand-red">*</span>
+                  </label>
                   <span className="relative mt-1.5 block">
                     <select
+                      id="project-citation-style"
                       name="citation_style"
                       required
                       value={draft.citation_style}
@@ -443,12 +463,15 @@ export default function NovoProjetoPage() {
                       <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                   </span>
-                </label>
+                </div>
               </div>
 
-              <label className="block text-[15px] font-medium text-ink">
-                Instituição
+              <div>
+                <label htmlFor="project-institution" className="block text-[15px] font-medium text-ink">
+                  Instituição
+                </label>
                 <input
+                  id="project-institution"
                   name="institution"
                   maxLength={200}
                   value={draft.institution}
@@ -456,33 +479,56 @@ export default function NovoProjetoPage() {
                   className={inputCls}
                   placeholder="Ex: UFJF – Universidade Federal de Juiz de Fora"
                 />
-              </label>
+              </div>
+
+              <div>
+                <label htmlFor="project-research-problem" className="block text-[15px] font-medium text-ink">
+                  Problema de pesquisa{" "}
+                  <span className="font-normal text-locked">(pergunta central ou lacuna inicial)</span>
+                </label>
+                <textarea
+                  id="project-research-problem"
+                  name="research_problem"
+                  rows={3}
+                  maxLength={2000}
+                  value={draft.research_problem}
+                  onChange={(e) => setDraft({ ...draft, research_problem: e.target.value })}
+                  className="mt-1.5 w-full rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-input)] px-3.5 py-2.5 text-[15px] text-ink focus:border-purple outline-none transition-[border-color,background-color] duration-150 resize-y"
+                  placeholder="Ex: De que maneira a abertura dos portos alterou os tratados de fronteira?"
+                />
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <label className="block text-[15px] font-medium text-ink">
-                  Prazo de entrega
+                <div>
+                  <label htmlFor="project-deadline" className="block text-[15px] font-medium text-ink">
+                    Prazo de entrega
+                  </label>
                   <input
+                    id="project-deadline"
                     name="deadline"
                     type="date"
                     value={draft.deadline}
                     onChange={(e) => setDraft({ ...draft, deadline: e.target.value })}
                     className={inputCls}
                   />
-                </label>
+                </div>
 
-                <label className="block text-[15px] font-medium text-ink">
-                  Horas disponíveis por semana
+                <div>
+                  <label htmlFor="project-weekly-hours" className="block text-[15px] font-medium text-ink">
+                    Horas disponíveis por semana
+                  </label>
                   <input
+                    id="project-weekly-hours"
                     name="weekly_hours"
                     type="number"
                     min={1}
-                    max={168}
+                    max={100}
                     value={draft.weekly_hours}
                     onChange={(e) => setDraft({ ...draft, weekly_hours: e.target.value })}
                     className={inputCls}
                     placeholder="Ex: 10"
                   />
-                </label>
+                </div>
               </div>
             </div>
 
@@ -508,14 +554,15 @@ export default function NovoProjetoPage() {
 
               {/* Texto livre: cole lista de referências */}
               <section>
-                <h2 className="font-editorial font-semibold text-xl text-ink mb-1">
+                <label htmlFor="project-refs-text" className="block font-editorial font-semibold text-xl text-ink mb-1">
                   Cole sua lista de referências
-                </h2>
+                </label>
                 <p className="text-[14px] text-locked mb-3">
                   Cole em qualquer formato — ABNT, APA, Vancouver, texto livre. Uma referência por linha.
                   O Orientador vai interpretar e indexar cada entrada.
                 </p>
                 <textarea
+                  id="project-refs-text"
                   value={refText}
                   onChange={(e) => setRefText(e.target.value)}
                   rows={5}
@@ -661,53 +708,59 @@ export default function NovoProjetoPage() {
                 </h2>
               </div>
 
-              {/* Status per ref */}
-              <ul className="space-y-2">
+              {/* Status por referência (editorial, sem terminal técnico) */}
+              <ul className="space-y-3" aria-live="polite">
                 {refs.map((r) => (
-                  <li key={r.id} className="flex items-center gap-3 text-[14px]">
+                  <li
+                    key={r.id}
+                    className="flex items-start gap-3 rounded-[10px] border border-borda bg-paper/45 px-3.5 py-2.5 text-[14px]"
+                  >
                     {r.status === "pending" && (
-                      <div className="h-4 w-4 rounded-full border-2 border-borda" />
+                      <div className="mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 border-borda" aria-hidden="true" />
                     )}
                     {r.status === "processing" && (
-                      <svg className="h-4 w-4 animate-spin text-purple" viewBox="0 0 24 24" fill="none">
+                      <svg className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-purple" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                         <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" />
                         <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
                       </svg>
                     )}
                     {r.status === "done" && (
-                      <div className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-done">
+                      <div className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-done" aria-hidden="true">
                         <svg viewBox="0 0 16 16" fill="none" className="h-2.5 w-2.5 text-paper">
                           <path d="M3 8l3 3 7-7" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
                         </svg>
                       </div>
                     )}
                     {r.status === "error" && (
-                      <div className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-brand-red">
+                      <div className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-brand-red" aria-hidden="true">
                         <svg viewBox="0 0 16 16" fill="none" className="h-2.5 w-2.5 text-paper">
                           <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth={2} strokeLinecap="round" />
                         </svg>
                       </div>
                     )}
-                    <span className={[
-                      "truncate",
-                      r.status === "done" ? "text-done" : r.status === "error" ? "text-brand-red" : "text-ink",
-                    ].join(" ")}>
-                      {r.result?.title ?? r.raw.slice(0, 70)}
-                      {r.raw.length > 70 && r.status !== "done" ? "…" : ""}
-                    </span>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <p className={[
+                        "font-medium truncate",
+                        r.status === "done" ? "text-done" : r.status === "error" ? "text-brand-red" : "text-ink",
+                      ].join(" ")}>
+                        {r.result?.title ?? r.raw.slice(0, 70)}
+                        {r.raw.length > 70 && r.status !== "done" ? "…" : ""}
+                      </p>
+                      {r.statusNote && (
+                        <p className="text-[13px] text-locked">{r.statusNote}</p>
+                      )}
+                      {r.errorMsg && (
+                        <p className="text-[13px] text-brand-red">{r.errorMsg}</p>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
 
-              {/* Terminal-style log */}
-              {processingLog.length > 0 && (
-                <div className="rounded-[10px] bg-ink p-4 font-mono text-[13px] text-paper/80 space-y-0.5 max-h-[220px] overflow-y-auto">
-                  {processingLog.map((line, i) => (
-                    <p key={i} className={line.startsWith("Concluído:") ? "text-done font-bold" : line.startsWith("   [ERRO]") ? "text-brand-red" : ""}>
-                      {line}
-                    </p>
-                  ))}
-                </div>
+              {allDone && (
+                <p className="border-t border-borda pt-3 text-[14px] font-medium text-ink">
+                  Concluído: {doneCount} de {refs.length} referência(s) processada(s) com sucesso.
+                </p>
               )}
             </div>
 

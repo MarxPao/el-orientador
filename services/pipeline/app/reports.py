@@ -95,6 +95,7 @@ def generate_advisor_report_payload(repo: Repo, project_id: str, project: dict[s
         },
         "knowledge_map": {
             "documents_count": len(documents),
+            "pdfs_count": sum(1 for d in documents if d.get("analysis") == "full_text" and d.get("storage_path")),
             "verified_claims_count": len(claims),
             "concepts_count": len(concepts),
             "confirmed_relations_count": len(confirmed_edges),

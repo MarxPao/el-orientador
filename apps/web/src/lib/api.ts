@@ -11,6 +11,7 @@ export type Project = {
   citation_style: string;
   deadline: string | null;
   weekly_hours: number | null;
+  research_problem?: string | null;
 };
 
 export const WORK_LABELS: Record<string, string> = {
@@ -66,11 +67,62 @@ export class ApiError extends Error {
   }
 }
 
+const FIELD_LABELS: Record<string, string> = {
+  email: "E-mail",
+  password: "Senha",
+  name: "Nome",
+  title: "Título",
+  work: "Tipo de trabalho",
+  institution: "Instituição",
+  citation_style: "Norma de citação",
+  deadline: "Prazo de entrega",
+  weekly_hours: "Horas semanais",
+  research_problem: "Problema de pesquisa",
+  doi: "DOI",
+  raw_citation: "Referência",
+};
+
+function formatValidationEntry(entry: unknown): string | null {
+  if (!entry || typeof entry !== "object") return null;
+  const e = entry as { loc?: unknown[]; msg?: string; type?: string; ctx?: Record<string, unknown> };
+  const rawField = Array.isArray(e.loc) ? String(e.loc[e.loc.length - 1] ?? "") : "";
+  const label = FIELD_LABELS[rawField] || rawField;
+  const t = e.type || "";
+  const msg = e.msg || "";
+
+  let reason: string;
+  if (t === "string_too_short" && e.ctx?.min_length != null) {
+    reason = `mínimo de ${e.ctx.min_length} caracteres`;
+  } else if (t === "string_too_long" && e.ctx?.max_length != null) {
+    reason = `máximo de ${e.ctx.max_length} caracteres`;
+  } else if (t === "missing" || t === "value_error.missing") {
+    reason = "campo obrigatório";
+  } else if (t.includes("email") || msg.toLowerCase().includes("email")) {
+    reason = "informe um e-mail válido";
+  } else if (t === "greater_than_equal" && e.ctx?.ge != null) {
+    reason = `deve ser maior ou igual a ${e.ctx.ge}`;
+  } else if (t === "less_than_equal" && e.ctx?.le != null) {
+    reason = `deve ser menor ou igual a ${e.ctx.le}`;
+  } else if (msg) {
+    reason = msg.replace(/^Value error,\s*/i, "");
+  } else {
+    return null;
+  }
+
+  return label ? `${label}: ${reason}.` : `${reason}.`;
+}
+
 /** Turn a FastAPI error body into a readable Portuguese message. */
 function messageFrom(body: unknown): string {
   const detail = (body as { detail?: unknown })?.detail;
   if (typeof detail === "string") return detail;
-  if (Array.isArray(detail)) return "Confira os campos preenchidos e tente novamente.";
+  if (Array.isArray(detail)) {
+    const msgs = Array.from(
+      new Set(detail.map(formatValidationEntry).filter((x): x is string => Boolean(x)))
+    );
+    if (msgs.length > 0) return msgs.join(" ");
+    return "Confira os campos preenchidos e tente novamente.";
+  }
   return "Algo deu errado. Tente novamente.";
 }
 
@@ -279,6 +331,7 @@ export type GateTurnResult = {
   guidance?: string | null;
   attempt_id: string;
   prompt_version?: string;
+  evaluation_mode?: string;
 };
 
 export type ScheduleItem = {
@@ -482,6 +535,7 @@ export type AdvisorReport = {
     };
     knowledge_map: {
       documents_count: number;
+      pdfs_count?: number;
       verified_claims_count: number;
       concepts_count: number;
       confirmed_relations_count: number;

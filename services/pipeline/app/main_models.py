@@ -126,6 +126,7 @@ class GateTurnIn(BaseModel):
     history: list[dict[str, str]] = Field(default_factory=list)
     skip: bool = False
     skip_reason: str | None = Field(default=None, max_length=500)
+    mode: Literal["ai", "offline"] = "ai"
 
 
 # ---------------------------------------------------------------------------
@@ -291,7 +292,8 @@ AI_ASSIST_DEGRADED_MSG = (
     "e lacunas [entre colchetes] para você completar. Tente de novo em alguns minutos."
 )
 GATE_NO_LLM_MSG = (
-    "O diálogo socrático precisa de IA ativa, e ela não está configurada neste servidor. "
-    "Você pode avançar com aviso consciente: a etapa fica registrada como pulada no relatório do orientador."
+    "A IA não está configurada neste ambiente. Use o modo estruturado sem IA para registrar "
+    "sua justificativa pela rubrica da etapa, ou avance com aviso consciente (registrado como "
+    "etapa pulada no relatório do orientador)."
 )
 CONTEXT_CHARS = 250

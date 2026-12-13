@@ -387,8 +387,13 @@ export default function ReportView({ id }: { id: string }) {
                       {payload.knowledge_map.documents_count}
                     </div>
                     <div className="mt-1 text-[12px] font-bold uppercase text-locked">
-                      Artigos
+                      Fontes
                     </div>
+                    {typeof payload.knowledge_map.pdfs_count === "number" && (
+                      <div className="mt-0.5 text-[11px] text-locked tabular-nums">
+                        {payload.knowledge_map.pdfs_count} PDF(s)
+                      </div>
+                    )}
                   </div>
                   <div className="panel-recessed rounded-[12px] p-3.5">
                     <div className="font-editorial font-bold text-2xl tabular-nums text-ink">

@@ -265,6 +265,13 @@ export default function TreeView({ id }: { id: string }) {
               aria-label="Visão da árvore"
               className="mt-3 inline-flex border border-[var(--border)] rounded-[10px] p-[3px] bg-surface-muted"
             >
+              <span
+                role="tab"
+                aria-selected="true"
+                className="rounded-[7px] px-4 h-[38px] font-medium text-[14px] bg-surface text-ink shadow-[0_1px_2px_rgba(36,30,26,.08)] inline-flex items-center"
+              >
+                Roteiro e prazos
+              </span>
               <Link
                 role="tab"
                 aria-selected="false"
@@ -273,13 +280,6 @@ export default function TreeView({ id }: { id: string }) {
               >
                 Conceitos
               </Link>
-              <span
-                role="tab"
-                aria-selected="true"
-                className="rounded-[7px] px-4 h-[38px] font-medium text-[14px] bg-surface text-ink shadow-[0_1px_2px_rgba(36,30,26,.08)] inline-flex items-center"
-              >
-                Roteiro e prazos
-              </span>
             </div>
           </div>
 

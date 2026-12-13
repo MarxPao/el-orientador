@@ -191,5 +191,5 @@ def test_capabilities_without_llm():
     c, *_ = _setup()
     caps = c.get("/capabilities").json()
     assert caps["llm_configured"] is False
-    assert caps["features"]["gate_dialogue"] == "unavailable"
+    assert caps["features"]["gate_dialogue"] == "structured"
     assert caps["features"]["draft"] == "scaffold"

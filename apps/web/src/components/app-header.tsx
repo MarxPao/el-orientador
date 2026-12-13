@@ -101,6 +101,7 @@ export function AppHeader({ projectId, projectTitle, onLeave }: AppHeaderProps) 
                     <Link
                       key={item.href}
                       href={item.href}
+                      aria-label={item.fullLabel}
                       aria-current={active ? "page" : undefined}
                       className={`flex min-h-[44px] items-center whitespace-nowrap rounded-[8px] px-3 text-[14px] font-medium transition-[background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] ${
                         active
@@ -200,6 +201,7 @@ export function AppHeader({ projectId, projectTitle, onLeave }: AppHeaderProps) 
                     <Link
                       key={item.href}
                       href={item.href}
+                      aria-label={item.fullLabel}
                       onClick={() => setMobileOpen(false)}
                       aria-current={active ? "page" : undefined}
                       className={`flex min-h-[48px] items-center rounded-[10px] px-4 text-[15px] font-medium transition-[background-color,color] duration-150 ${

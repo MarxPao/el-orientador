@@ -72,7 +72,7 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:  # noqa: C901
             if client is not None
             else None,
             "features": {
-                "gate_dialogue": "ai" if ai else "unavailable",
+                "gate_dialogue": "ai" if ai else "structured",
                 "map_suggest": "ai" if ai else "unavailable",
                 "claim_extraction": "ai" if ai else "deterministic",
                 "polish": "ai" if ai else "mechanical",

@@ -62,13 +62,6 @@ export default function ConceptTreeView({ id }: { id: string }) {
               aria-label="Visão da árvore"
               className="mt-3 inline-flex rounded-[10px] border border-[var(--border)] bg-surface-muted p-[3px]"
             >
-              <span
-                role="tab"
-                aria-selected="true"
-                className="inline-flex h-[38px] items-center rounded-[7px] bg-surface px-4 text-[14px] font-medium text-ink shadow-[0_1px_2px_rgba(36,30,26,.08)]"
-              >
-                Conceitos
-              </span>
               <Link
                 role="tab"
                 aria-selected="false"
@@ -77,6 +70,13 @@ export default function ConceptTreeView({ id }: { id: string }) {
               >
                 Roteiro e prazos
               </Link>
+              <span
+                role="tab"
+                aria-selected="true"
+                className="inline-flex h-[38px] items-center rounded-[7px] bg-surface px-4 text-[14px] font-medium text-ink shadow-[0_1px_2px_rgba(36,30,26,.08)]"
+              >
+                Conceitos
+              </span>
             </div>
           </div>
 
