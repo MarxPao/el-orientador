@@ -21,6 +21,8 @@ As metas são hipóteses; ajuste com os primeiros resultados.
 3. Registrar métricas, exemplos de falha e decisão em `docs/DECISIONS.md`.
 4. Mudou prompt ou modelo? Rodar de novo e comparar.
 
+Scripts e passo a passo, incluindo o comparativo com NotebookLM, Perplexity e Claude: [eval/PROTOCOLO-COMPARATIVO.md](eval/PROTOCOLO-COMPARATIVO.md). O `prototype/run_evaluation.py` é só uma demonstração, sem modelo.
+
 ## Conceitos (`prompts/extract_concepts.md`, T9.12)
 O LLM propõe termos que o texto define; o código confere trecho, página, formato do termo e presença do termo no trecho. Só o que passa é salvo.
 
