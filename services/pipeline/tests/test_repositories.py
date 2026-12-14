@@ -13,15 +13,19 @@ from fastapi.testclient import TestClient
 os.environ.setdefault("JWT_SECRET", "test-secret-with-enough-length-32bytes")
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from app.bib_parser import parse_bib_or_ris
 from app.main import create_app
 from app.repo import InMemoryRepo
 from app.repositories import (
     _reconstruct_abstract,
     download_open_pdf,
     federated_search,
+    resolve_unpaywall_pdf,
     search_bdtd,
     search_openalex,
     search_scielo,
+    search_semantic_scholar,
+    snowball_by_doi,
 )
 
 FAKE_OPENALEX_WORK = {
@@ -80,10 +84,40 @@ def fake_fetcher(url: str) -> dict:
                 "items": [FAKE_CROSSREF_SCIELO_WORK],
             },
         }
+    if "api.openalex.org/works/https://doi.org/" in url:
+        return {
+            **FAKE_OPENALEX_WORK,
+            "referenced_works": ["https://openalex.org/W111111"],
+        }
     if "openalex.org" in url:
         return {
             "meta": {"count": 1},
             "results": [FAKE_OPENALEX_WORK],
+        }
+    if "semanticscholar.org" in url:
+        return {
+            "total": 1,
+            "data": [
+                {
+                    "paperId": "s2-abc",
+                    "title": "Seminal Socratic Tutor Study",
+                    "authors": [{"name": "Paulo Freire"}, {"name": "Ana Prado"}],
+                    "year": 2022,
+                    "venue": "AI & Education",
+                    "externalIds": {"DOI": "10.1145/s2-study-2022"},
+                    "abstract": "Investigates Socratic scaffolding in higher education.",
+                    "citationCount": 42,
+                    "influentialCitationCount": 7,
+                    "isOpenAccess": True,
+                    "openAccessPdf": {"url": "https://example.org/s2-study.pdf"},
+                    "url": "https://www.semanticscholar.org/paper/s2-abc",
+                }
+            ],
+        }
+    if "api.unpaywall.org" in url:
+        return {
+            "best_oa_location": {"url_for_pdf": "https://repo.unpaywall.org/open-paper.pdf"},
+            "oa_locations": [],
         }
     raise ValueError(f"Unexpected url: {url}")
 
@@ -257,3 +291,120 @@ def test_repositories_endpoints_flow(api_client: TestClient, tmp_path: Path):
         assert doc_pdf["analysis"] == "full_text"
         assert doc_pdf["storage_path"] == f"{project_id}/{doc_pdf['id']}.pdf"
         assert (tmp_path / doc_pdf["storage_path"]).exists()
+
+
+def test_semantic_scholar_unpaywall_and_snowball(api_client: TestClient, tmp_path: Path):
+    s2 = search_semantic_scholar("socratic", limit=5, fetch=fake_fetcher)
+    assert s2["status"] == "ok"
+    assert s2["results"][0]["source"] == "semantic_scholar"
+    assert s2["results"][0]["influential_citation_count"] == 7
+    assert s2["results"][0]["doi"] == "10.1145/s2-study-2022"
+
+    fed = federated_search("aprendizagem", source="all", limit=10, fetch=fake_fetcher)
+    assert "semantic_scholar" in fed["sources_searched"]
+    assert any(r["source"] == "semantic_scholar" for r in fed["results"])
+
+    pdf_u = resolve_unpaywall_pdf("https://doi.org/10.1000/XYZ", fetch=fake_fetcher)
+    assert pdf_u == "https://repo.unpaywall.org/open-paper.pdf"
+
+    reg = api_client.post(
+        "/auth/register",
+        json={"email": "onda1@rep.br", "password": "senha-segura-123", "name": "Onda Um"},
+    )
+    headers = {"Authorization": f"Bearer {reg.json()['token']}"}
+
+    sb = api_client.get("/repositories/snowball?doi=10.1016/j.compedu.2017.08.005&direction=both&limit=5", headers=headers)
+    assert sb.status_code == 200
+    sb_data = sb.json()
+    assert sb_data["status"] == "ok"
+    assert sb_data["seed"]["doi"] == "10.1016/j.compedu.2017.08.005"
+    assert len(sb_data["references"]) >= 1
+    assert len(sb_data["citations"]) >= 1
+
+    # Unpaywall fallback when pdf_url is omitted on import-repository
+    proj = api_client.post("/projects", json={"title": "Onda 1", "work": "tcc"}, headers=headers).json()
+    pid = proj["id"]
+    mock_resp = MagicMock()
+    mock_resp.__enter__.return_value = mock_resp
+    mock_resp.read.return_value = b"%PDF-1.4\nunpaywall\n%%EOF"
+    with patch("urllib.request.urlopen", return_value=mock_resp):
+        imp = api_client.post(
+            f"/projects/{pid}/documents/import-repository",
+            json={
+                "repository": "openalex",
+                "title": "Artigo resolvido via Unpaywall",
+                "doi": "10.1000/unpaywall-demo",
+                "pdf_url": None,
+                "fetch_pdf": True,
+            },
+            headers=headers,
+        )
+        assert imp.status_code == 201
+        assert imp.json()["downloaded"] is True
+        assert imp.json()["document"]["analysis"] == "full_text"
+
+
+def test_parse_bib_and_ris_and_import_endpoint(api_client: TestClient):
+    bib_text = """
+@article{freire1970pedagogia,
+  title = {Pedagogia do {Oprimido} no {Brasil}},
+  author = {Paulo Freire and Ana Maria Araujo Freire},
+  year = {2020},
+  journal = {Revista Educacao},
+  doi = {https://doi.org/10.1590/Pedagogia-2020}
+}
+"""
+    ris_text = """
+TY  - JOUR
+TI  - Metodologia Cientifica Aplicada
+AU  - Silva, Maria
+AU  - Costa, Joao
+PY  - 2023
+JO  - Cadernos de Pesquisa
+DO  - 10.1590/cadernos-2023
+ER  -
+"""
+    parsed_bib = parse_bib_or_ris(bib_text)
+    assert len(parsed_bib) == 1
+    assert parsed_bib[0]["source_format"] == "bibtex"
+    assert parsed_bib[0]["authors"] == ["Paulo Freire", "Ana Maria Araujo Freire"]
+    assert parsed_bib[0]["doi"] == "10.1590/pedagogia-2020"
+
+    parsed_ris = parse_bib_or_ris(ris_text)
+    assert len(parsed_ris) == 1
+    assert parsed_ris[0]["source_format"] == "ris"
+    assert parsed_ris[0]["year"] == 2023
+
+    reg = api_client.post(
+        "/auth/register",
+        json={"email": "bib@rep.br", "password": "senha-segura-123", "name": "Bib Tester"},
+    )
+    headers = {"Authorization": f"Bearer {reg.json()['token']}"}
+    pid = api_client.post("/projects", json={"title": "Bib Proj", "work": "tcc"}, headers=headers).json()["id"]
+
+    res1 = api_client.post(
+        f"/projects/{pid}/documents/import-bib",
+        json={"content": bib_text, "format": "auto"},
+        headers=headers,
+    )
+    assert res1.status_code == 201
+    assert len(res1.json()["imported"]) == 1
+    assert res1.json()["skipped_duplicates"] == []
+
+    # Second import skips duplicate DOI
+    res2 = api_client.post(
+        f"/projects/{pid}/documents/import-bib",
+        json={"content": bib_text, "format": "bibtex"},
+        headers=headers,
+    )
+    assert res2.status_code == 201
+    assert len(res2.json()["imported"]) == 0
+    assert len(res2.json()["skipped_duplicates"]) == 1
+
+    res_ris = api_client.post(
+        f"/projects/{pid}/documents/import-bib",
+        json={"content": ris_text, "format": "ris"},
+        headers=headers,
+    )
+    assert res_ris.status_code == 201
+    assert len(res_ris.json()["imported"]) == 1

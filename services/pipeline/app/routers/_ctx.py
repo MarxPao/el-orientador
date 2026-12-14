@@ -16,6 +16,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from ..repo import Repo
 from ..jobs import JobQueue
 from ..security import decode_token
+from ..web_scanner import WebScannerBridge
 
 
 @dataclass
@@ -26,6 +27,7 @@ class AppCtx:
     client: object  # LLMClient | None
     fetch_json: Callable
     bearer: HTTPBearer = field(default_factory=lambda: HTTPBearer(auto_error=False))
+    web_scanner: WebScannerBridge = field(default_factory=WebScannerBridge)
 
     # ── helpers que todos os roteadores usam ──────────────────────────
 

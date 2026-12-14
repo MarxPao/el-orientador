@@ -220,7 +220,7 @@ class BetaFeedbackIn(BaseModel):
 
 class RepositoryImportIn(BaseModel):
     source_id: str | None = None
-    repository: str = Field(pattern="^(scielo|bdtd|openalex|crossref|outro)$")
+    repository: str = Field(pattern="^(scielo|bdtd|openalex|semantic_scholar|crossref|bibtex|ris|outro)$")
     title: str = Field(min_length=1, max_length=500)
     authors: list[str] = Field(default_factory=list)
     year: int | None = Field(default=None, ge=1800, le=2100)
@@ -230,12 +230,107 @@ class RepositoryImportIn(BaseModel):
     fetch_pdf: bool = False
 
 
+class BibImportIn(BaseModel):
+    content: str = Field(min_length=5, max_length=500000)
+    format: Literal["auto", "bibtex", "ris"] = "auto"
+
+
 class BancaSessionCreateIn(BaseModel):
     examiner_profile: str = Field(default="estrito", pattern="^(estrito|construtivo)$")
 
 
 class BancaTurnIn(BaseModel):
     answer: str = Field(min_length=1, max_length=10000)
+
+
+class WebOfferIn(BaseModel):
+    reader_url: str = Field(min_length=8, max_length=2000)
+    title: str = Field(min_length=1, max_length=300)
+    platform: str = Field(default="generic-html", max_length=60)
+    page_count: int | None = Field(default=None, ge=1, le=20000)
+
+
+class WebPagePayloadIn(BaseModel):
+    i: int = Field(ge=0, le=20000)
+    p: int | None = Field(default=None, ge=1, le=20000)
+    text: str = Field(default="", max_length=200000)
+    loc: str | None = Field(default=None, max_length=2000)
+    heading: str | None = Field(default=None, max_length=300)
+
+
+class WebSourceImportIn(BaseModel):
+    reader_url: str = Field(min_length=8, max_length=2000)
+    title: str = Field(min_length=1, max_length=300)
+    platform: str = Field(default="generic-html", max_length=60)
+    authors: list[str] = Field(default_factory=list)
+    year: int | None = Field(default=None, ge=1800, le=2100)
+    doi: str | None = Field(default=None, max_length=255)
+    page_count: int | None = Field(default=None, ge=1, le=20000)
+    toc: list[dict] = Field(default_factory=list)
+    pages: list[WebPagePayloadIn] = Field(default_factory=list)
+    license: dict | None = None
+    scan_pages: bool = False
+    max_pages: int = Field(default=16, ge=1, le=64)
+
+
+class WebPageRefIn(BaseModel):
+    i: int = Field(ge=0, le=20000)
+    p: int | None = Field(default=None, ge=1, le=20000)
+    loc: str | None = Field(default=None, max_length=2000)
+
+
+class WebReadPagesIn(BaseModel):
+    pages: list[WebPageRefIn] = Field(min_length=1, max_length=32)
+    for_ai: bool = False
+
+
+class WebVerifyQuoteIn(BaseModel):
+    quote: str = Field(min_length=1, max_length=4000)
+    expected_page: int | None = Field(default=None, ge=1, le=20000)
+    page_refs: list[WebPageRefIn] = Field(default_factory=list)
+    for_ai: bool = False
+    save_claim: bool = False
+    concept: str | None = Field(default=None, max_length=200)
+    statement: str | None = Field(default=None, max_length=1000)
+
+
+class WebClipIn(BaseModel):
+    project_id: str
+    title: str = Field(min_length=1, max_length=500)
+    authors: list[str] = Field(default_factory=list)
+    year: int | None = Field(default=None, ge=1800, le=2100)
+    venue: str | None = Field(default=None, max_length=255)
+    doi: str | None = Field(default=None, max_length=255)
+    url: str | None = Field(default=None, max_length=2000)
+    source: str = Field(default="chrome_clipper", max_length=60)
+
+
+class WebJobCompleteIn(BaseModel):
+    pages: list[dict] = Field(default_factory=list)
+    pageCount: int | None = None
+    title: str | None = None
+    done: bool | None = None
+    toc: list[dict] = Field(default_factory=list)
+    license: dict | None = None
+    error: str | None = None
+    detail: str | None = None
+
+
+class SourceXRayIn(BaseModel):
+    document_id: str | None = None
+    web_source_id: str | None = None
+
+
+class AudioBriefIn(BaseModel):
+    focus: Literal["geral", "metodologia", "tensoes"] = "geral"
+    style: Literal["estrito", "construtivo"] = "estrito"
+
+
+class SynthesisPlateCreateIn(BaseModel):
+    kind: Literal["controversy_matrix", "concept_timeline", "method_pipeline", "evidence_gap_map"]
+    title: str | None = Field(default=None, max_length=240)
+    concept_id: str | None = None
+    citation_style: Literal["abnt", "apa"] | None = None
 
 
 # ---------------------------------------------------------------------------

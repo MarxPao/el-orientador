@@ -154,6 +154,15 @@ class Repo(Protocol):
                          branch_id: str | None = None,
                          source_claim_id: str | None = None) -> dict: ...
     def update_search_point(self, project_id: str, sp_id: str, **fields) -> dict | None: ...
+    # ── Scanner Web no Chrome (Onda 2) ─────────────────────────────────
+    def upsert_web_source(self, project_id: str, data: dict) -> dict: ...
+    def list_web_sources(self, project_id: str) -> list[dict]: ...
+    def get_web_source(self, project_id: str, web_source_id: str) -> dict | None: ...
+    def delete_web_source(self, project_id: str, web_source_id: str) -> bool: ...
+    # ── Síntese Rápida & Pranchas (Onda 3) ────────────────────────────
+    def create_synthesis_plate(self, project_id: str, data: dict) -> dict: ...
+    def list_synthesis_plates(self, project_id: str) -> list[dict]: ...
+    def delete_synthesis_plate(self, project_id: str, plate_id: str) -> bool: ...
 
 
 VERSION_MIN_INTERVAL_SECONDS = 300  # autosaves inside this window share one restore point
@@ -229,6 +238,8 @@ class InMemoryRepo:
         self.prerequisites: list[dict] = []
         self.mastery: dict[tuple[str, str], dict] = {}
         self.search_points: list[dict] = []
+        self.web_sources: list[dict] = []
+        self.synthesis_plates: list[dict] = []
 
     def get_document(self, document_id):
         return self.documents.get(document_id)
@@ -1127,6 +1138,94 @@ class InMemoryRepo:
             },
         }
 
+    # ── Scanner Web no Chrome (Onda 2) ─────────────────────────────────
+
+    def upsert_web_source(self, project_id: str, data: dict) -> dict:
+        now = datetime.now(timezone.utc).isoformat()
+        reader_url = data["reader_url"]
+        existing = next(
+            (w for w in self.web_sources if w["project_id"] == project_id and w["reader_url"] == reader_url),
+            None,
+        )
+        payload = {
+            "document_id": data.get("document_id"),
+            "reader_url": reader_url,
+            "platform": data.get("platform") or "generic-html",
+            "title": data["title"],
+            "authors": list(data.get("authors") or []),
+            "year": data.get("year"),
+            "doi": data.get("doi"),
+            "page_count": data.get("page_count"),
+            "book_map": data.get("book_map") or {"parts": []},
+            "page_index": [
+                {k: p[k] for k in ("i", "p", "h", "loc") if k in p}
+                for p in (data.get("page_index") or [])
+            ],
+            "ai_blocked": bool(data.get("ai_blocked", False)),
+            "license_excerpt": data.get("license_excerpt"),
+            "updated_at": now,
+        }
+        if existing:
+            existing.update(payload)
+            return dict(existing)
+        rec = {
+            "id": str(uuid.uuid4()),
+            "project_id": project_id,
+            "created_at": now,
+            **payload,
+        }
+        self.web_sources.append(rec)
+        return dict(rec)
+
+    def list_web_sources(self, project_id: str) -> list[dict]:
+        items = [dict(w) for w in self.web_sources if w["project_id"] == project_id]
+        items.sort(key=lambda w: w.get("updated_at") or "", reverse=True)
+        return items
+
+    def get_web_source(self, project_id: str, web_source_id: str) -> dict | None:
+        w = next(
+            (w for w in self.web_sources if w["project_id"] == project_id and w["id"] == web_source_id),
+            None,
+        )
+        return dict(w) if w else None
+
+    def delete_web_source(self, project_id: str, web_source_id: str) -> bool:
+        before = len(self.web_sources)
+        self.web_sources = [
+            w for w in self.web_sources if not (w["project_id"] == project_id and w["id"] == web_source_id)
+        ]
+        return len(self.web_sources) < before
+
+    # ── Síntese Rápida & Pranchas (Onda 3) ────────────────────────────
+
+    def create_synthesis_plate(self, project_id: str, data: dict) -> dict:
+        now = datetime.now(timezone.utc).isoformat()
+        rec = {
+            "id": str(uuid.uuid4()),
+            "project_id": project_id,
+            "kind": data["kind"],
+            "title": data["title"],
+            "citation_style": data.get("citation_style") or "abnt",
+            "spec": data.get("spec") or {},
+            "source_claim_ids": list(data.get("source_claim_ids") or []),
+            "citation_footer": data["citation_footer"],
+            "created_at": now,
+            "updated_at": now,
+        }
+        self.synthesis_plates.append(rec)
+        return dict(rec)
+
+    def list_synthesis_plates(self, project_id: str) -> list[dict]:
+        items = [dict(p) for p in self.synthesis_plates if p["project_id"] == project_id]
+        items.sort(key=lambda p: p.get("created_at") or "", reverse=True)
+        return items
+
+    def delete_synthesis_plate(self, project_id: str, plate_id: str) -> bool:
+        before = len(self.synthesis_plates)
+        self.synthesis_plates = [
+            p for p in self.synthesis_plates if not (p["project_id"] == project_id and p["id"] == plate_id)
+        ]
+        return len(self.synthesis_plates) < before
 
 
 _PROJECT_COLS = "id, owner_id, title, work, institution, citation_style, deadline, weekly_hours, research_problem"
@@ -3005,3 +3104,181 @@ class PostgresRepo:
                 tuple(params),
             ).fetchone()
         return self._sp_row(row) if row else None
+
+    # ── Scanner Web no Chrome (Onda 2) ─────────────────────────────────
+
+    @staticmethod
+    def _ws_row(row: tuple) -> dict:
+        keys = (
+            "id",
+            "project_id",
+            "document_id",
+            "reader_url",
+            "platform",
+            "title",
+            "authors",
+            "year",
+            "doi",
+            "page_count",
+            "book_map",
+            "page_index",
+            "ai_blocked",
+            "license_excerpt",
+            "created_at",
+            "updated_at",
+        )
+        d = dict(zip(keys, row))
+        d["id"] = str(d["id"])
+        d["project_id"] = str(d["project_id"])
+        if d["document_id"] is not None:
+            d["document_id"] = str(d["document_id"])
+        for dt_key in ("created_at", "updated_at"):
+            val = d.get(dt_key)
+            if isinstance(val, datetime):
+                d[dt_key] = val.isoformat()
+        d["authors"] = list(d.get("authors") or [])
+        d["book_map"] = d.get("book_map") or {"parts": []}
+        d["page_index"] = list(d.get("page_index") or [])
+        d["ai_blocked"] = bool(d.get("ai_blocked", False))
+        return d
+
+    def upsert_web_source(self, project_id: str, data: dict) -> dict:
+        from psycopg.types.json import Jsonb
+
+        clean_index = [
+            {k: p[k] for k in ("i", "p", "h", "loc") if k in p}
+            for p in (data.get("page_index") or [])
+        ]
+        with self._conn() as c:
+            row = c.execute(
+                "INSERT INTO web_sources "
+                "(project_id, document_id, reader_url, platform, title, authors, year, doi, "
+                "page_count, book_map, page_index, ai_blocked, license_excerpt) "
+                "VALUES (%s::uuid, %s::uuid, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                "ON CONFLICT (project_id, reader_url) DO UPDATE SET "
+                "document_id = COALESCE(EXCLUDED.document_id, web_sources.document_id), "
+                "platform = EXCLUDED.platform, "
+                "title = EXCLUDED.title, "
+                "authors = EXCLUDED.authors, "
+                "year = EXCLUDED.year, "
+                "doi = EXCLUDED.doi, "
+                "page_count = EXCLUDED.page_count, "
+                "book_map = EXCLUDED.book_map, "
+                "page_index = EXCLUDED.page_index, "
+                "ai_blocked = EXCLUDED.ai_blocked, "
+                "license_excerpt = EXCLUDED.license_excerpt, "
+                "updated_at = now() "
+                "RETURNING id, project_id, document_id, reader_url, platform, title, authors, year, doi, "
+                "page_count, book_map, page_index, ai_blocked, license_excerpt, created_at, updated_at",
+                (
+                    project_id,
+                    data.get("document_id"),
+                    data["reader_url"],
+                    data.get("platform") or "generic-html",
+                    data["title"],
+                    Jsonb(list(data.get("authors") or [])),
+                    data.get("year"),
+                    data.get("doi"),
+                    data.get("page_count"),
+                    Jsonb(data.get("book_map") or {"parts": []}),
+                    Jsonb(clean_index),
+                    bool(data.get("ai_blocked", False)),
+                    data.get("license_excerpt"),
+                ),
+            ).fetchone()
+        return self._ws_row(row)
+
+    def list_web_sources(self, project_id: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT id, project_id, document_id, reader_url, platform, title, authors, year, doi, "
+                "page_count, book_map, page_index, ai_blocked, license_excerpt, created_at, updated_at "
+                "FROM web_sources WHERE project_id = %s::uuid ORDER BY updated_at DESC",
+                (project_id,),
+            ).fetchall()
+        return [self._ws_row(r) for r in rows]
+
+    def get_web_source(self, project_id: str, web_source_id: str) -> dict | None:
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT id, project_id, document_id, reader_url, platform, title, authors, year, doi, "
+                "page_count, book_map, page_index, ai_blocked, license_excerpt, created_at, updated_at "
+                "FROM web_sources WHERE project_id = %s::uuid AND id = %s::uuid",
+                (project_id, web_source_id),
+            ).fetchone()
+        return self._ws_row(row) if row else None
+
+    def delete_web_source(self, project_id: str, web_source_id: str) -> bool:
+        with self._conn() as c:
+            cur = c.execute(
+                "DELETE FROM web_sources WHERE project_id = %s::uuid AND id = %s::uuid",
+                (project_id, web_source_id),
+            )
+        return cur.rowcount > 0
+
+    # ── Síntese Rápida & Pranchas (Onda 3) ────────────────────────────
+
+    @staticmethod
+    def _plate_row(row: tuple) -> dict:
+        keys = (
+            "id",
+            "project_id",
+            "kind",
+            "title",
+            "citation_style",
+            "spec",
+            "source_claim_ids",
+            "citation_footer",
+            "created_at",
+            "updated_at",
+        )
+        d = dict(zip(keys, row))
+        d["id"] = str(d["id"])
+        d["project_id"] = str(d["project_id"])
+        d["spec"] = d.get("spec") or {}
+        d["source_claim_ids"] = list(d.get("source_claim_ids") or [])
+        for dt_key in ("created_at", "updated_at"):
+            val = d.get(dt_key)
+            if isinstance(val, datetime):
+                d[dt_key] = val.isoformat()
+        return d
+
+    def create_synthesis_plate(self, project_id: str, data: dict) -> dict:
+        from psycopg.types.json import Jsonb
+
+        with self._conn() as c:
+            row = c.execute(
+                "INSERT INTO synthesis_plates "
+                "(project_id, kind, title, citation_style, spec, source_claim_ids, citation_footer) "
+                "VALUES (%s::uuid, %s, %s, %s, %s, %s, %s) "
+                "RETURNING id, project_id, kind, title, citation_style, spec, source_claim_ids, "
+                "citation_footer, created_at, updated_at",
+                (
+                    project_id,
+                    data["kind"],
+                    data["title"],
+                    data.get("citation_style") or "abnt",
+                    Jsonb(data.get("spec") or {}),
+                    Jsonb(list(data.get("source_claim_ids") or [])),
+                    data["citation_footer"],
+                ),
+            ).fetchone()
+        return self._plate_row(row)
+
+    def list_synthesis_plates(self, project_id: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT id, project_id, kind, title, citation_style, spec, source_claim_ids, "
+                "citation_footer, created_at, updated_at "
+                "FROM synthesis_plates WHERE project_id = %s::uuid ORDER BY created_at DESC",
+                (project_id,),
+            ).fetchall()
+        return [self._plate_row(r) for r in rows]
+
+    def delete_synthesis_plate(self, project_id: str, plate_id: str) -> bool:
+        with self._conn() as c:
+            cur = c.execute(
+                "DELETE FROM synthesis_plates WHERE project_id = %s::uuid AND id = %s::uuid",
+                (project_id, plate_id),
+            )
+        return cur.rowcount > 0
