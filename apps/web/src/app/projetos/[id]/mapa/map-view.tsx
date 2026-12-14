@@ -31,6 +31,7 @@ import {
   GapIcon,
   LockIcon,
 } from "@/components/ui";
+import { SynthesisPlatesPanel } from "@/components/synthesis-plates-panel";
 
 type Status = MapLink["status"];
 
@@ -1099,6 +1100,9 @@ export default function MapView({ id }: { id: string }) {
         )}
 
         {/* Modal de Leitura Lado a Lado: Trecho Verificado × PDF Original */}
+        {/* Pranchas de Síntese Vetoriais (Onda 3) */}
+        <SynthesisPlatesPanel projectId={id} concepts={data?.nodes ?? []} />
+
         {previewPdf && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/55 backdrop-blur-[2px] p-4 sm:p-6">
             <div

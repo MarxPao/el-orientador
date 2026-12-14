@@ -1094,7 +1094,7 @@ export async function getBetaMetrics(): Promise<BetaMetrics> {
 
 export type RepositoryItem = {
   id: string;
-  source: "scielo" | "bdtd" | "openalex" | string;
+  source: "scielo" | "bdtd" | "openalex" | "semantic_scholar" | string;
   title: string;
   authors: string[];
   year: number | null;
@@ -1102,9 +1102,11 @@ export type RepositoryItem = {
   doi: string | null;
   abstract: string | null;
   citation_count: number;
+  influential_citation_count?: number;
   is_open_access: boolean;
   pdf_url: string | null;
   landing_page_url: string | null;
+  retracted?: boolean;
 };
 
 export type RepositorySearchResponse = {
@@ -1116,9 +1118,23 @@ export type RepositorySearchResponse = {
   sources_searched?: string[];
 };
 
+export type SnowballResponse = {
+  seed: RepositoryItem | null;
+  references: RepositoryItem[];
+  citations: RepositoryItem[];
+  direction: "both" | "references" | "citations";
+  status: string;
+};
+
+export type BibImportResponse = {
+  imported: Document[];
+  skipped_duplicates: Array<{ title: string; doi: string | null }>;
+  total_parsed: number;
+};
+
 export async function searchRepositories(params: {
   q: string;
-  source?: "all" | "scielo" | "bdtd" | "openalex";
+  source?: "all" | "scielo" | "bdtd" | "openalex" | "semantic_scholar";
   oa_only?: boolean;
   limit?: number;
 }): Promise<RepositorySearchResponse> {
@@ -1128,6 +1144,29 @@ export async function searchRepositories(params: {
   if (params.oa_only !== undefined) sp.set("oa_only", String(params.oa_only));
   if (params.limit) sp.set("limit", String(params.limit));
   return api<RepositorySearchResponse>(`/repositories/search?${sp.toString()}`);
+}
+
+export async function snowballRepository(params: {
+  doi: string;
+  direction?: "both" | "references" | "citations";
+  limit?: number;
+}): Promise<SnowballResponse> {
+  const sp = new URLSearchParams();
+  sp.set("doi", params.doi);
+  if (params.direction) sp.set("direction", params.direction);
+  if (params.limit) sp.set("limit", String(params.limit));
+  return api<SnowballResponse>(`/repositories/snowball?${sp.toString()}`);
+}
+
+export async function importBibOrRis(
+  projectId: string,
+  content: string,
+  format: "auto" | "bibtex" | "ris" = "auto"
+): Promise<BibImportResponse> {
+  return api<BibImportResponse>(`/projects/${projectId}/documents/import-bib`, {
+    method: "POST",
+    body: { content, format },
+  });
 }
 
 export async function importFromRepository(
@@ -1545,3 +1584,338 @@ export type ConceptTreeData = {
   sections: ConceptSectionPath[];
   counts: { understood: number; available: number; locked: number; skipped: number; needs_review: number };
 };
+
+// ── Scanner Web no Chrome (Onda 2) ────────────────────────────────────────────
+
+export type WebScannerStatus = {
+  online: boolean;
+  last_seen_ago_sec: number | null;
+  ext_rev: number | null;
+  min_ext_rev: number;
+  cached_pages: number;
+  cache_max_pages: number;
+  cache_ttl_sec: number;
+  offers_count: number;
+  pending_jobs: number;
+};
+
+export type WebBookOffer = {
+  reader_url: string;
+  title: string;
+  platform: string;
+  page_count?: number | null;
+  offered_at: number;
+};
+
+export type WebBookPart = {
+  id: string;
+  title: string;
+  url?: string | null;
+  start_i?: number;
+  end_i?: number;
+  printed_start?: number;
+  printed_end?: number;
+};
+
+export type WebSourcePageIndex = {
+  i: number;
+  p?: number;
+  h: string;
+  loc?: string;
+};
+
+export type WebSource = {
+  id: string;
+  project_id: string;
+  document_id: string | null;
+  reader_url: string;
+  platform: string;
+  title: string;
+  authors: string[];
+  year: number | null;
+  doi: string | null;
+  page_count: number | null;
+  book_map: { parts: WebBookPart[] };
+  page_index: WebSourcePageIndex[];
+  ai_blocked: boolean;
+  license_excerpt: string | null;
+  cached_pages?: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type WebQuoteVerifyResult = {
+  found: boolean;
+  method: string;
+  printed_page: number | null;
+  page_index: number | null;
+  start: number | null;
+  end: number | null;
+  verified_quote: string | null;
+  edition_changed: boolean;
+  saved_claim?: boolean;
+};
+
+export async function getWebScannerStatus(): Promise<WebScannerStatus> {
+  return api<WebScannerStatus>("/web-scanner/status");
+}
+
+export async function listWebOffers(): Promise<{ offers: WebBookOffer[] }> {
+  return api<{ offers: WebBookOffer[] }>("/web-scanner/offers");
+}
+
+export async function dismissWebOffer(readerUrl: string): Promise<{ removed: boolean }> {
+  return api<{ removed: boolean }>(
+    `/web-scanner/offers?reader_url=${encodeURIComponent(readerUrl)}`,
+    { method: "DELETE" }
+  );
+}
+
+export async function listWebSources(projectId: string): Promise<{ web_sources: WebSource[] }> {
+  return api<{ web_sources: WebSource[] }>(`/projects/${projectId}/web-sources`);
+}
+
+export async function importWebSource(
+  projectId: string,
+  payload: {
+    reader_url: string;
+    title: string;
+    platform?: string;
+    authors?: string[];
+    year?: number | null;
+    doi?: string | null;
+    page_count?: number | null;
+    scan_pages?: boolean;
+    max_pages?: number;
+  }
+): Promise<{ web_source: WebSource; document: Document; cached_pages: number }> {
+  return api<{ web_source: WebSource; document: Document; cached_pages: number }>(
+    `/projects/${projectId}/web-sources/import`,
+    { method: "POST", body: payload }
+  );
+}
+
+export async function readWebSourcePages(
+  projectId: string,
+  wsId: string,
+  pages: { i: number; p?: number; loc?: string }[],
+  forAi = false
+): Promise<{
+  pages: { i: number; p?: number; loc?: string; edition_changed: boolean; text: string }[];
+  cached_pages: number;
+}> {
+  return api(`/projects/${projectId}/web-sources/${wsId}/read-pages`, {
+    method: "POST",
+    body: { pages, for_ai: forAi },
+  });
+}
+
+export async function verifyWebSourceQuote(
+  projectId: string,
+  wsId: string,
+  payload: {
+    quote: string;
+    expected_page?: number | null;
+    for_ai?: boolean;
+    save_claim?: boolean;
+    concept?: string;
+    statement?: string;
+  }
+): Promise<WebQuoteVerifyResult> {
+  return api<WebQuoteVerifyResult>(`/projects/${projectId}/web-sources/${wsId}/verify-quote`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function deleteWebSource(projectId: string, wsId: string): Promise<{ deleted: boolean }> {
+  return api<{ deleted: boolean }>(`/projects/${projectId}/web-sources/${wsId}`, {
+    method: "DELETE",
+  });
+}
+
+// ── Síntese Rápida & Mídia Orientada à Banca (Onda 3) ─────────────────────────
+
+export type XRayEvidence = {
+  quote: string;
+  page_no: number;
+  verify_method: string;
+  certainty: "demonstra" | "sugere" | "especula";
+  claim_id?: string | null;
+};
+
+export type XRayBlock = {
+  key: string;
+  label: string;
+  summary: string;
+  certainty: "demonstra" | "sugere" | "especula" | "indisponivel";
+  evidences: XRayEvidence[];
+};
+
+export type XRayDialogueItem = {
+  relation: string;
+  status: string;
+  concept_a: string;
+  concept_b: string;
+  other_document_title: string | null;
+  other_document_year: number | null;
+};
+
+export type SourceXRayResponse = {
+  status: "ready" | "unavailable";
+  mode: string;
+  source_kind: "pdf" | "web_source";
+  source_id: string;
+  title: string;
+  authors: string[];
+  year: number | null;
+  ai_blocked: boolean;
+  unavailable_reason: string | null;
+  blocks: XRayBlock[];
+  dialogue: XRayDialogueItem[];
+  generated_at: string;
+};
+
+export type AudioBriefCitation = {
+  claim_id: string;
+  document_title: string;
+  author: string;
+  year: number | null;
+  page_no: number;
+  quote: string;
+  certainty: string;
+};
+
+export type AudioBriefTurn = {
+  turn_no: number;
+  speaker: "orientador" | "examinador";
+  speaker_label: string;
+  heading: string;
+  text: string;
+  duration_sec_est: number;
+  citations: AudioBriefCitation[];
+};
+
+export type AudioBriefResponse = {
+  status: "ready" | "needs_evidence";
+  focus: "geral" | "metodologia" | "tensoes";
+  style: "estrito" | "construtivo";
+  grounded_claims_count: number;
+  total_duration_sec_est: number;
+  turns: AudioBriefTurn[];
+  markdown_script: string;
+  generated_at: string;
+};
+
+export type SynthesisPlateKind =
+  | "controversy_matrix"
+  | "concept_timeline"
+  | "method_pipeline"
+  | "evidence_gap_map";
+
+export type SynthesisPlate = {
+  id: string;
+  project_id: string;
+  kind: SynthesisPlateKind;
+  title: string;
+  citation_style: "abnt" | "apa";
+  spec: Record<string, unknown>;
+  source_claim_ids: string[];
+  citation_footer: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export async function generateSourceXRay(
+  projectId: string,
+  payload: { document_id?: string; web_source_id?: string }
+): Promise<SourceXRayResponse> {
+  return api<SourceXRayResponse>(`/projects/${projectId}/synthesis/xray`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function generateAudioBrief(
+  projectId: string,
+  payload: { focus: "geral" | "metodologia" | "tensoes"; style: "estrito" | "construtivo" }
+): Promise<AudioBriefResponse> {
+  return api<AudioBriefResponse>(`/projects/${projectId}/synthesis/audio-brief`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function listSynthesisPlates(
+  projectId: string
+): Promise<{ plates: SynthesisPlate[] }> {
+  return api<{ plates: SynthesisPlate[] }>(`/projects/${projectId}/synthesis/plates`);
+}
+
+export async function createSynthesisPlate(
+  projectId: string,
+  payload: {
+    kind: SynthesisPlateKind;
+    title?: string;
+    concept_id?: string;
+    citation_style?: "abnt" | "apa";
+  }
+): Promise<{ plate: SynthesisPlate }> {
+  return api<{ plate: SynthesisPlate }>(`/projects/${projectId}/synthesis/plates`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function deleteSynthesisPlate(
+  projectId: string,
+  plateId: string
+): Promise<{ deleted: boolean }> {
+  return api<{ deleted: boolean }>(`/projects/${projectId}/synthesis/plates/${plateId}`, {
+    method: "DELETE",
+  });
+}
+
+// ── Servidor MCP Local (`el-orientador-mcp`) — Onda 4 ─────────────────────────
+
+export type McpServerInfo = {
+  online: boolean;
+  server_info: { name: string; version: string };
+  protocol_version: string;
+  endpoint: string;
+  tools_count: number;
+  tool_names: string[];
+  guardrails: string[];
+};
+
+export type McpToolInfo = {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+};
+
+export type McpJsonRpcResponse<T = Record<string, unknown>> = {
+  jsonrpc: "2.0";
+  id: string | number | null;
+  result?: T;
+  error?: { code: number; message: string };
+};
+
+export async function getMcpInfo(): Promise<McpServerInfo> {
+  return api<McpServerInfo>("/mcp/info");
+}
+
+export async function callMcpRpc<T = Record<string, unknown>>(
+  method: string,
+  params?: Record<string, unknown>
+): Promise<McpJsonRpcResponse<T>> {
+  return api<McpJsonRpcResponse<T>>("/mcp", {
+    method: "POST",
+    body: {
+      jsonrpc: "2.0",
+      id: Date.now(),
+      method,
+      params: params ?? {},
+    },
+  });
+}

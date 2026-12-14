@@ -10,24 +10,33 @@ import {
   RefSearchResult,
   RepositoryItem,
   SearchResponse,
+  SnowballResponse,
+  SourceXRayResponse,
   api,
   checkConsistency,
   deleteDocument,
   downloadBibliography,
   downloadLatexPackage,
   fetchByDoi,
+  generateSourceXRay,
   getToken,
+  importBibOrRis,
   importCitation,
   importFromRepository,
   listDocuments,
+  listWebOffers,
+  listWebSources,
   reindexLibrary,
   searchLibrary,
   searchRepositories,
+  snowballRepository,
   uploadDocumentPdf,
   Project,
 } from "@/lib/api";
 import { AppHeader } from "@/components/app-header";
 import { AlertBanner, Button, CloseIcon } from "@/components/ui";
+import { WebScannerPanel } from "@/components/web-scanner-panel";
+import { SourceXRayDrawer } from "@/components/source-xray-drawer";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -66,11 +75,15 @@ function RepoResultCard({
   onImport,
   importing,
   imported,
+  onSnowball,
+  snowballing,
 }: {
   item: RepositoryItem;
   onImport: (item: RepositoryItem, fetchPdf: boolean) => void;
   importing: boolean;
   imported: boolean;
+  onSnowball?: (doi: string) => void;
+  snowballing?: boolean;
 }) {
   const [showAbstract, setShowAbstract] = useState(false);
   const repoLabel =
@@ -80,6 +93,8 @@ function RepoResultCard({
       ? "CAPES / BDTD"
       : item.source === "openalex"
       ? "OpenAlex"
+      : item.source === "semantic_scholar"
+      ? "Semantic Scholar"
       : item.source.toUpperCase();
 
   const repoBadgeStyle =
@@ -87,6 +102,8 @@ function RepoResultCard({
       ? "bg-orange/15 text-[#9A4205] border-orange/35"
       : item.source === "bdtd"
       ? "bg-purple/15 text-purple border-purple/30"
+      : item.source === "semantic_scholar"
+      ? "bg-done/10 text-done border-done/35"
       : "bg-ink/10 text-ink border-[var(--border-subtle)]";
 
   return (
@@ -97,6 +114,11 @@ function RepoResultCard({
             <span className={`font-semibold uppercase tracking-wider rounded border px-1.5 py-0.5 ${repoBadgeStyle}`}>
               {repoLabel}
             </span>
+            {item.retracted && (
+              <span className="rounded border border-brand-red/40 bg-brand-red/15 px-1.5 py-0.5 font-bold text-brand-red">
+                Retratado
+              </span>
+            )}
             {item.is_open_access && (
               <span className="rounded border border-done/30 px-1.5 py-0.5 bg-done/15 text-done font-medium flex items-center gap-1">
                 <svg viewBox="0 0 16 16" fill="currentColor" className="h-3 w-3">
@@ -108,6 +130,11 @@ function RepoResultCard({
             {item.citation_count > 0 && (
               <span className="text-locked font-mono">
                 {item.citation_count} {item.citation_count === 1 ? "citação" : "citações"}
+              </span>
+            )}
+            {(item.influential_citation_count ?? 0) > 0 && (
+              <span className="rounded border border-purple/30 bg-purple/10 px-1.5 py-0.5 font-mono text-purple">
+                {item.influential_citation_count} influentes
               </span>
             )}
           </div>
@@ -182,12 +209,24 @@ function RepoResultCard({
       </div>
 
       {item.doi && (
-        <p className="text-[12px] text-locked font-mono truncate">
-          DOI:{" "}
-          <a href={`https://doi.org/${item.doi}`} target="_blank" rel="noreferrer" className="text-purple hover:underline">
-            {item.doi}
-          </a>
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-locked">
+          <p className="font-mono truncate">
+            DOI:{" "}
+            <a href={`https://doi.org/${item.doi}`} target="_blank" rel="noreferrer" className="text-purple hover:underline">
+              {item.doi}
+            </a>
+          </p>
+          {onSnowball && (
+            <button
+              type="button"
+              onClick={() => onSnowball(item.doi!)}
+              disabled={snowballing}
+              className="inline-flex items-center gap-1 rounded-[6px] border border-borda bg-paper px-2 py-0.5 text-[12px] font-medium text-purple hover:border-purple transition cursor-pointer disabled:opacity-50"
+            >
+              {snowballing ? <Spinner size={11} /> : "Explorar citações"}
+            </button>
+          )}
+        </div>
       )}
 
       {item.abstract && (
@@ -313,10 +352,14 @@ function DocumentRow({
   doc,
   onDelete,
   deleting,
+  onSnowball,
+  onXRay,
 }: {
   doc: Document;
   onDelete: (id: string) => void;
   deleting: boolean;
+  onSnowball?: (doi: string) => void;
+  onXRay?: (docId: string) => void;
 }) {
   const processing = processingInfo(doc);
   return (
@@ -374,25 +417,45 @@ function DocumentRow({
           </p>
         )}
       </div>
-      <button
-        onClick={() => onDelete(doc.id)}
-        disabled={deleting}
-        className="shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 h-11 w-11 sm:h-9 sm:w-9 flex items-center justify-center rounded-[6px] text-locked hover:text-brand-red hover:bg-brand-red/10 transition disabled:opacity-50"
-        aria-label="Remover referência"
-      >
-        {deleting ? <Spinner size={13} /> : (
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="h-3.5 w-3.5">
-            <path d="M3 4h10M6 4V2h4v2M5 4l.5 9h5l.5-9" />
-          </svg>
+      <div className="shrink-0 flex items-center gap-1.5">
+        {onXRay && (
+          <button
+            type="button"
+            onClick={() => onXRay(doc.id)}
+            className="inline-flex min-h-[36px] items-center rounded-[8px] border border-purple/30 bg-purple/5 px-2.5 text-[12px] font-medium text-purple hover:bg-purple/10 transition cursor-pointer"
+          >
+            Raio-X 15s
+          </button>
         )}
-      </button>
+        {doc.doi && onSnowball && (
+          <button
+            type="button"
+            onClick={() => onSnowball(doc.doi!)}
+            className="inline-flex min-h-[36px] items-center rounded-[8px] border border-borda bg-paper px-2.5 text-[12px] font-medium text-purple hover:border-purple transition cursor-pointer"
+          >
+            Explorar citações
+          </button>
+        )}
+        <button
+          onClick={() => onDelete(doc.id)}
+          disabled={deleting}
+          className="shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 h-11 w-11 sm:h-9 sm:w-9 flex items-center justify-center rounded-[6px] text-locked hover:text-brand-red hover:bg-brand-red/10 transition disabled:opacity-50"
+          aria-label="Remover referência"
+        >
+          {deleting ? <Spinner size={13} /> : (
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="h-3.5 w-3.5">
+              <path d="M3 4h10M6 4V2h4v2M5 4l.5 9h5l.5-9" />
+            </svg>
+          )}
+        </button>
+      </div>
     </div>
   );
 }
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
-type Tab = "biblioteca" | "acervo" | "buscar" | "consistencia";
+type Tab = "biblioteca" | "acervo" | "buscar" | "scanner" | "consistencia";
 
 function ReferenciasInner() {
   const { id } = useParams<{ id: string }>();
@@ -415,8 +478,8 @@ function ReferenciasInner() {
   const [importedDois, setImportedDois] = useState<Set<string>>(new Set());
   const [searchError, setSearchError] = useState<string | null>(null);
 
-  // repositórios federados (SciELO, BDTD, OpenAlex)
-  type RepoSource = "all" | "scielo" | "bdtd" | "openalex";
+  // repositórios federados (SciELO, BDTD, OpenAlex, Semantic Scholar)
+  type RepoSource = "all" | "scielo" | "bdtd" | "openalex" | "semantic_scholar";
   const [repoSource, setRepoSource] = useState<RepoSource>("all");
   const [oaOnly, setOaOnly] = useState(false);
   const [repoResults, setRepoResults] = useState<RepositoryItem[]>([]);
@@ -425,6 +488,16 @@ function ReferenciasInner() {
   const [sourcesSearched, setSourcesSearched] = useState<string[]>([]);
   const [importingRepoId, setImportingRepoId] = useState<string | null>(null);
   const [importedRepoIds, setImportedRepoIds] = useState<Set<string>>(new Set());
+
+  // snowballing por DOI
+  const [snowballData, setSnowballData] = useState<SnowballResponse | null>(null);
+  const [snowballLoadingDoi, setSnowballLoadingDoi] = useState<string | null>(null);
+  const [snowballDirection, setSnowballDirection] = useState<"references" | "citations">("citations");
+
+  // BibTeX / RIS
+  const [bibInput, setBibInput] = useState("");
+  const [importingBib, setImportingBib] = useState(false);
+  const bibFileInputRef = useRef<HTMLInputElement>(null);
 
   // paste/upload rápido
   const [pasteInput, setPasteInput] = useState("");
@@ -446,6 +519,13 @@ function ReferenciasInner() {
   // exportação
   const [exporting, setExporting] = useState(false);
   const [exportFormat, setExportFormat] = useState<"abnt" | "apa" | "vancouver" | "bibtex" | "latex_zip">("abnt");
+
+  // scanner web & raio-x
+  const [webSourceCount, setWebSourceCount] = useState(0);
+  const [webOfferCount, setWebOfferCount] = useState(0);
+  const [xrayData, setXrayData] = useState<SourceXRayResponse | null>(null);
+  const [xrayLoading, setXrayLoading] = useState(false);
+  const [xrayError, setXrayError] = useState<string | null>(null);
 
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -471,6 +551,12 @@ function ReferenciasInner() {
         setError(e instanceof Error ? e.message : "Erro ao carregar referências.");
         setLoadingDocs(false);
       });
+    listWebSources(id)
+      .then((r) => setWebSourceCount(r.web_sources.length))
+      .catch(() => {});
+    listWebOffers()
+      .then((r) => setWebOfferCount(r.offers.length))
+      .catch(() => {});
   }, [id, leave]);
 
   // While the pipeline is still working on a PDF (reading, OCR, extraction), refresh its progress.
@@ -604,6 +690,42 @@ function ReferenciasInner() {
     setNotice(`${ok} de ${lines.length} referência(s) importada(s).`);
   }
 
+  async function handleSnowball(doi: string) {
+    setSnowballLoadingDoi(doi);
+    setError(null);
+    try {
+      const res = await snowballRepository({ doi, direction: "both", limit: 6 });
+      setSnowballData(res);
+      setSnowballDirection(res.citations.length > 0 ? "citations" : "references");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível explorar as citações deste DOI.");
+    } finally {
+      setSnowballLoadingDoi(null);
+    }
+  }
+
+  async function handleBibImport(rawText?: string) {
+    const payload = (rawText ?? bibInput).trim();
+    if (!payload) return;
+    setImportingBib(true);
+    setError(null);
+    try {
+      const res = await importBibOrRis(id, payload, "auto");
+      const updated = await listDocuments(id);
+      setDocuments(updated);
+      if (!rawText) setBibInput("");
+      const dupCount = res.skipped_duplicates.length;
+      setNotice(
+        `${res.imported.length} de ${res.total_parsed} referência(s) importada(s)` +
+          (dupCount > 0 ? ` (${dupCount} duplicada(s) ignorada(s)).` : ".")
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao importar BibTeX / RIS.");
+    } finally {
+      setImportingBib(false);
+    }
+  }
+
   async function handlePdfDrop(file: File) {
     if (file.type !== "application/pdf") { setError("Selecione um arquivo PDF válido."); return; }
     setUploadingPdf(true);
@@ -616,6 +738,20 @@ function ReferenciasInner() {
       setError(e instanceof Error ? e.message : "Erro ao enviar PDF.");
     } finally {
       setUploadingPdf(false);
+    }
+  }
+
+  async function handleXRayDoc(docId: string) {
+    setXrayLoading(true);
+    setXrayError(null);
+    setXrayData(null);
+    try {
+      const res = await generateSourceXRay(id, { document_id: docId });
+      setXrayData(res);
+    } catch (e) {
+      setXrayError(e instanceof Error ? e.message : "Erro ao gerar Raio-X.");
+    } finally {
+      setXrayLoading(false);
     }
   }
 
@@ -696,6 +832,7 @@ function ReferenciasInner() {
     { key: "biblioteca", label: `Biblioteca (${documents.length})` },
     { key: "acervo", label: "Busca no acervo" },
     { key: "buscar", label: "Buscar & importar" },
+    { key: "scanner", label: webSourceCount > 0 ? `Scanner Web (${webSourceCount})` : "Scanner Web" },
     { key: "consistencia", label: "Consistência" },
   ];
 
@@ -770,6 +907,21 @@ function ReferenciasInner() {
           </AlertBanner>
         )}
 
+        {webOfferCount > 0 && tab !== "scanner" && (
+          <div className="mb-4 rounded-[10px] border border-purple/30 bg-purple/5 px-4 py-3 text-[13px] text-ink flex flex-wrap items-center justify-between gap-3">
+            <span>
+              Há {webOfferCount} livro(s) web oferecido(s) pelo Scanner do Chrome aguardando importação de índice.
+            </span>
+            <button
+              type="button"
+              onClick={() => setTab("scanner")}
+              className="font-semibold text-purple hover:underline cursor-pointer"
+            >
+              Abrir Scanner Web →
+            </button>
+          </div>
+        )}
+
         {/* Tab bar */}
         <div role="tablist" aria-label="Seções de referências" className="flex flex-wrap sm:flex-nowrap gap-1 rounded-[12px] bg-[var(--surface-muted)] border border-[var(--border-subtle)] p-1 mb-6">
           {tabs.map((t) => (
@@ -817,15 +969,90 @@ function ReferenciasInner() {
                 </div>
               </div>
             ) : (
-              documents.map((doc) => (
-                <DocumentRow
-                  key={doc.id}
-                  doc={doc}
-                  onDelete={handleDelete}
-                  deleting={deletingId === doc.id}
-                />
-              ))
-            )}
+                documents.map((doc) => (
+                  <DocumentRow
+                    key={doc.id}
+                    doc={doc}
+                    onDelete={handleDelete}
+                    deleting={deletingId === doc.id}
+                    onSnowball={handleSnowball}
+                    onXRay={handleXRayDoc}
+                  />
+                ))
+              )}
+
+              <SourceXRayDrawer
+                xray={xrayData}
+                loading={xrayLoading}
+                error={xrayError}
+                onClose={() => {
+                  setXrayData(null);
+                  setXrayError(null);
+                }}
+              />
+
+              {snowballData && (
+                <section className="mt-4 rounded-[12px] border border-purple/35 bg-superficie p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-borda pb-2.5">
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-purple">
+                        Bola de Neve de Citações (Snowballing)
+                      </span>
+                      <p className="text-[14px] font-medium text-ink truncate">
+                        {snowballData.seed?.title ?? snowballData.seed?.doi}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSnowballData(null)}
+                      className="text-[12px] font-medium text-locked hover:text-ink underline cursor-pointer"
+                    >
+                      Fechar
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSnowballDirection("references")}
+                      className={`rounded-[8px] px-3 py-1.5 text-[12px] font-medium transition cursor-pointer ${
+                        snowballDirection === "references"
+                          ? "bg-purple text-paper"
+                          : "bg-paper text-locked border border-borda hover:text-ink"
+                      }`}
+                    >
+                      Referências fundadoras ({snowballData.references.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSnowballDirection("citations")}
+                      className={`rounded-[8px] px-3 py-1.5 text-[12px] font-medium transition cursor-pointer ${
+                        snowballDirection === "citations"
+                          ? "bg-purple text-paper"
+                          : "bg-paper text-locked border border-borda hover:text-ink"
+                      }`}
+                    >
+                      Artigos que citam ({snowballData.citations.length})
+                    </button>
+                  </div>
+                  <div className="space-y-2.5">
+                    {(snowballDirection === "references" ? snowballData.references : snowballData.citations).length === 0 ? (
+                      <p className="text-[13px] text-locked">Nenhum artigo encontrado nesta direção.</p>
+                    ) : (
+                      (snowballDirection === "references" ? snowballData.references : snowballData.citations).map((item) => (
+                        <RepoResultCard
+                          key={`sb-lib-${item.id}`}
+                          item={item}
+                          onImport={handleRepoImport}
+                          importing={importingRepoId === item.id}
+                          imported={importedRepoIds.has(item.id)}
+                          onSnowball={handleSnowball}
+                          snowballing={snowballLoadingDoi === item.doi}
+                        />
+                      ))
+                    )}
+                  </div>
+                </section>
+              )}
           </div>
         )}
 
@@ -896,10 +1123,10 @@ function ReferenciasInner() {
             {/* Busca integrada em repositórios abertos (SciELO, BDTD, OpenAlex) */}
             <section>
               <h2 className="text-[15px] font-semibold text-ink mb-1">
-                Buscar em Repositórios Abertos (SciELO, BDTD e OpenAlex)
+                Buscar em Repositórios Abertos (SciELO, BDTD, OpenAlex e Semantic Scholar)
               </h2>
               <p className="text-[13px] text-locked mb-3">
-                Pesquise artigos científicos, teses e dissertações brasileiras e acervo global com metadados verificados e importação direta.
+                Pesquise artigos científicos, teses e dissertações brasileiras e acervo global com metadados verificados, fallback Unpaywall e importação direta.
               </p>
 
               {/* Seletor de repositórios */}
@@ -909,6 +1136,7 @@ function ReferenciasInner() {
                   { id: "scielo", label: "SciELO (Brasil/LatAm)" },
                   { id: "bdtd", label: "CAPES / BDTD (Teses)" },
                   { id: "openalex", label: "OpenAlex (Global)" },
+                  { id: "semantic_scholar", label: "Semantic Scholar" },
                 ].map((src) => (
                   <button
                     key={src.id}
@@ -985,8 +1213,73 @@ function ReferenciasInner() {
                         onImport={handleRepoImport}
                         importing={importingRepoId === item.id}
                         imported={importedRepoIds.has(item.id)}
+                        onSnowball={handleSnowball}
+                        snowballing={snowballLoadingDoi === item.doi}
                       />
                     ))}
+                  </div>
+                </div>
+              )}
+
+              {snowballData && (
+                <div className="mt-4 rounded-[12px] border border-purple/35 bg-superficie p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-borda pb-2.5">
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-purple">
+                        Bola de Neve de Citações (Snowballing)
+                      </span>
+                      <p className="text-[14px] font-medium text-ink truncate">
+                        {snowballData.seed?.title ?? snowballData.seed?.doi}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSnowballData(null)}
+                      className="text-[12px] font-medium text-locked hover:text-ink underline cursor-pointer"
+                    >
+                      Fechar
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSnowballDirection("references")}
+                      className={`rounded-[8px] px-3 py-1.5 text-[12px] font-medium transition cursor-pointer ${
+                        snowballDirection === "references"
+                          ? "bg-purple text-paper"
+                          : "bg-paper text-locked border border-borda hover:text-ink"
+                      }`}
+                    >
+                      Referências fundadoras ({snowballData.references.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSnowballDirection("citations")}
+                      className={`rounded-[8px] px-3 py-1.5 text-[12px] font-medium transition cursor-pointer ${
+                        snowballDirection === "citations"
+                          ? "bg-purple text-paper"
+                          : "bg-paper text-locked border border-borda hover:text-ink"
+                      }`}
+                    >
+                      Artigos que citam ({snowballData.citations.length})
+                    </button>
+                  </div>
+                  <div className="space-y-2.5">
+                    {(snowballDirection === "references" ? snowballData.references : snowballData.citations).length === 0 ? (
+                      <p className="text-[13px] text-locked">Nenhum artigo encontrado nesta direção.</p>
+                    ) : (
+                      (snowballDirection === "references" ? snowballData.references : snowballData.citations).map((item) => (
+                        <RepoResultCard
+                          key={`sb-${item.id}`}
+                          item={item}
+                          onImport={handleRepoImport}
+                          importing={importingRepoId === item.id}
+                          imported={importedRepoIds.has(item.id)}
+                          onSnowball={handleSnowball}
+                          snowballing={snowballLoadingDoi === item.doi}
+                        />
+                      ))
+                    )}
                   </div>
                 </div>
               )}
@@ -1054,6 +1347,63 @@ function ReferenciasInner() {
               </div>
             </section>
 
+            {/* Importar BibTeX / RIS (Google Acadêmico, Zotero, Elicit) */}
+            <section className="pt-2 border-t border-[var(--border-subtle)] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[15px] font-semibold text-ink">
+                    Importar BibTeX / RIS (Google Acadêmico, Zotero, Elicit)
+                  </h2>
+                  <p className="text-[13px] text-locked">
+                    Envie um arquivo `.bib` ou `.ris` ou cole as entradas exportadas diretamente abaixo.
+                  </p>
+                </div>
+                <div>
+                  <input
+                    ref={bibFileInputRef}
+                    type="file"
+                    accept=".bib,.ris,.txt"
+                    className="sr-only"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      void f.text().then((txt) => {
+                        setBibInput(txt);
+                        void handleBibImport(txt);
+                      });
+                      e.target.value = "";
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={importingBib}
+                    onClick={() => bibFileInputRef.current?.click()}
+                  >
+                    Enviar arquivo .bib / .ris
+                  </Button>
+                </div>
+              </div>
+              <textarea
+                aria-label="Conteúdo BibTeX ou RIS"
+                value={bibInput}
+                onChange={(e) => setBibInput(e.target.value)}
+                rows={4}
+                placeholder={"@article{chave2024,\n  title = {Título do artigo},\n  author = {Autor Um and Autor Dois},\n  year = {2024},\n  doi = {10.1590/exemplo}\n}"}
+                className="w-full rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-input)] px-4 py-3 text-[13px] font-mono text-ink focus:border-purple outline-none resize-y transition-[border-color] duration-150"
+              />
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void handleBibImport()}
+                  disabled={importingBib || !bibInput.trim()}
+                >
+                  {importingBib ? <Spinner size={14} /> : "Importar lote BibTeX / RIS"}
+                </Button>
+              </div>
+            </section>
+
             {/* Upload de PDF */}
             <section className="pt-2 border-t border-borda">
               <h2 className="text-[15px] font-semibold text-ink mb-1">Adicionar PDF</h2>
@@ -1096,6 +1446,18 @@ function ReferenciasInner() {
               <input ref={fileInputRef} type="file" accept="application/pdf" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) handlePdfDrop(f); e.target.value = ""; }} />
             </section>
           </div>
+        )}
+
+        {/* ── Tab: Scanner Web no Chrome ── */}
+        {tab === "scanner" && (
+          <WebScannerPanel
+            projectId={id}
+            onDocumentsChanged={() => {
+              void listDocuments(id).then(setDocuments).catch(() => {});
+              void listWebSources(id).then((r) => setWebSourceCount(r.web_sources.length)).catch(() => {});
+              void listWebOffers().then((r) => setWebOfferCount(r.offers.length)).catch(() => {});
+            }}
+          />
         )}
 
         {/* ── Tab: Consistência ── */}

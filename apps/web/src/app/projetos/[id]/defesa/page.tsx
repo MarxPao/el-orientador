@@ -18,6 +18,7 @@ import {
 } from "@/lib/api";
 import { AppHeader } from "@/components/app-header";
 import { AlertBanner, Button } from "@/components/ui";
+import { AudioBriefPlayer } from "@/components/audio-brief-player";
 
 function Spinner({ size = 16 }: { size?: number }) {
   return (
@@ -284,6 +285,8 @@ function DefesaInner() {
                 </Button>
               </div>
             </div>
+
+            <AudioBriefPlayer projectId={id} examinerStyle={selectedProfile} />
 
             {/* Histórico de Simulações */}
             {sessions.length > 0 && (
