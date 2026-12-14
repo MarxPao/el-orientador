@@ -72,7 +72,7 @@ def test_ai_usage_is_logged_without_content(tmp_path):
     doc_id = upload(client, h, pid, tmp_path)
     assert len(repo.ai_usage) == 1
     u = repo.ai_usage[0]
-    assert u["action"] == "extract" and u["model"] == "fake-model" and u["prompt_version"] == "v0.1"
+    assert u["action"] == "extract" and u["model"] == "fake-model" and u["prompt_version"] == "v0.2"
     assert u["target_ref"] == doc_id and "quote" not in u
 
 

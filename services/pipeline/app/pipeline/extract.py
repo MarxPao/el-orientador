@@ -22,7 +22,12 @@ _TITLE_VERSION = re.compile(r"^#\s+\S+\s+[-\u2013\u2014]\s+(v[\w.]+)\s*$")
 
 
 def load_prompt(name: str = "extract_claims.md") -> tuple[str, str, str]:
-    """Parse a versioned prompt into (version, system, user_template). Version comes from the `# name - vX` title."""
+    """Parse a versioned prompt into (version, system, user_template). Version comes from the `# name - vX` title.
+
+    The `## Saída` section is appended to the system text: it is the only place that names the JSON keys the
+    schema requires, and without it models answer with a bare list (seen with gemini-3.5-flash-lite, 2026-12-14).
+    Other sections (notes for humans) are not sent.
+    """
     sections: dict[str, list[str]] = {}
     current = None
     version = "unknown"
@@ -37,6 +42,9 @@ def load_prompt(name: str = "extract_claims.md") -> tuple[str, str, str]:
             sections[current].append(line)
     user_text = "\n".join(sections.get("user (template)") or sections.get("contexto fornecido") or []).strip()
     system_text = "\n".join(sections.get("system") or []).strip()
+    output_text = "\n".join(sections.get("saída") or []).strip()
+    if output_text:
+        system_text = f"{system_text}\n\nFormato da resposta:\n{output_text}"
     return version, system_text, user_text
 
 

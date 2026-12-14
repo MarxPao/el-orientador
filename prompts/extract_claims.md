@@ -1,4 +1,4 @@
-# extract_claims — v0.1
+# extract_claims — v0.2
 
 ## System
 Você é um assistente de leitura científica. Extraia APENAS o que está escrito no texto fornecido. Não use conhecimento externo. Cada afirmação deve vir com um trecho LITERAL copiado do texto (sem alterar palavras, sem resumir dentro do trecho). Se não houver trecho que sustente a afirmação, não a inclua.
@@ -20,4 +20,5 @@ Extraia de 3 a 15 afirmações centrais sobre conceitos relevantes. Para cada um
 Regras: não generalize além do escopo do texto; marque certeza conforme os verbos usados pelos autores; ignore referências bibliográficas e agradecimentos.
 
 ## Saída
-JSON: {"claims": [ ... ]} conforme `prototype/schemas.py::ExtractionOutput`. Nada além do JSON.
+JSON: {"claims": [{"concept": "...", "statement": "...", "quote": "...", "page": 1, "scope": {"population": null, "method": null, "context": null}, "certainty": "sugere"}]}
+Em "certainty", use exatamente uma destas palavras: "demonstra", "sugere", "especula" ou "desconhecido". Nada além do JSON.

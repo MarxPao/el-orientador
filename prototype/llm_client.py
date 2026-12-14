@@ -83,7 +83,7 @@ class GeminiClient:
             except (json.JSONDecodeError, KeyError, IndexError, TypeError):
                 last = "resposta não é JSON válido ou veio em formato inesperado"
             except jsonschema.ValidationError as exc:
-                last = f"JSON não segue o schema ({exc.message[:120]})"
+                last = f"JSON não segue o schema (regra {exc.validator!r} em {exc.json_path})"  # never the content
             if attempt < MAX_RETRIES:
                 self._sleep(2**attempt)
         raise LLMError(f"LLM falhou após {MAX_RETRIES + 1} tentativas: {last}.")

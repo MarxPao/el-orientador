@@ -1,4 +1,4 @@
-# classify_relation — v0.1
+# classify_relation — v0.2
 
 ## System
 Você avalia se existe relação entre dois conceitos usando SOMENTE as evidências fornecidas. Se as evidências não bastam, responda "nenhuma". Não invente relações plausíveis.
@@ -14,3 +14,4 @@ Justifique em até 2 frases citando palavras das evidências. Dê confiança de 
 
 ## Saída
 JSON: {"relation": "...", "rationale": "...", "confidence": 0.0}
+Em "relation", use exatamente uma destas palavras: "apoia", "contrasta", "estende", "aplica", "critica" ou "nenhuma". Nada além do JSON.
