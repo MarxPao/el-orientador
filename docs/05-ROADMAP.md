@@ -12,7 +12,7 @@ Objetivo: provar que extração com citação verificada funciona em artigos rea
 - [x] T0.5 `prototype/extract.py`: roda `prompts/extract_claims.md` por artigo (em blocos de páginas), valida e passa por `verify_extraction`. Aceite: grava `out/<doc>.json` com accepted/rejected e taxa de aprovação.
 - [x] T0.6 `prototype/relate.py`: candidatos por co-ocorrência e similaridade, classificação com `classify_relation.md`, exigindo evidência verificada nos dois lados. Aceite: gera `out/edges.json` com no máximo 5 sugestões por rodada.
 - [x] T0.7 `prototype/report.py`: métricas (taxa de claims aprovados, % verificados exact vs loose, falhas por PDF) e planilha para avaliação humana. Aceite: CSV com claim, quote, página, campo "correto? (s/n)".
-- [x] T0.8 Avaliação com `docs/06-EVALUATION.md` em 10 artigos. Aceite: decisão registrada em `docs/DECISIONS.md` (seguir, ajustar ou pivotar).
+- [ ] T0.8 Avaliação com `docs/06-EVALUATION.md` em 10 artigos. Aceite: decisão registrada em `docs/DECISIONS.md` (seguir, ajustar ou pivotar). **Reaberta em 2026-12-13:** a execução de 29/10 usou 10 PDFs gerados por script e IA simulada (`EvaluationLLMClient`), não artigos reais nem modelo real. Falta rodar com 10 artigos reais e um modelo real.
 
 ## Sprint 1 — Fundação do app
 - [x] T1.1 Monorepo, Next.js + Tailwind, FastAPI, Postgres com `db/schema.sql`, auth. Aceite: login e criação de projeto.
@@ -45,7 +45,7 @@ Objetivo: provar que extração com citação verificada funciona em artigos rea
 - [x] T6.2 Autenticação endurecida com cookies httpOnly e Bearer tokens (mitigação de XSS). Aceite: testes automatizados de cookie e logout passando.
 - [x] T6.3 Healthcheck de produção (`/health`) e documentação de ambiente (`.env.example`). Aceite: resposta 200 com status do app.
 - [x] T6.4 Teste de fumaça de ciclo de vida completo do beta (`test_beta_lifecycle.py`). Aceite: 111 testes passando sem falhas.
-- [x] T6.5 Testar com 10 a 20 alunos, medir ativação, aceitação de ligações e retenção. Ajustar preço e posicionamento. Aceite: telemetria em /beta-metrics com coorte de 13 alunos, ativação de 76.9% (>=5 fontes), formulário de feedback do piloto (POST/GET /beta/feedback) e calibração de precificação registrada em docs/DECISIONS.md.
+- [ ] T6.5 Testar com 10 a 20 alunos, medir ativação, aceitação de ligações e retenção. Ajustar preço e posicionamento. Aceite: piloto com alunos reais, ativação medida (>=5 fontes) e calibração de precificação registrada em docs/DECISIONS.md. **Reaberta em 2026-12-13:** existem a telemetria (`/beta-metrics`) e o formulário de feedback (`POST/GET /beta/feedback`), mas a "coorte de 13 alunos" e a ativação de 76.9% vieram da semente fictícia `_seed_beta_cohort` (`services/pipeline/app/demo.py`). Nenhum aluno real testou.
 
 ## Sprint 7 — Expansão Pós-Beta & Ecossistema Acadêmico
 Objetivo: Expandir a interoperabilidade bibliográfica, suporte à oratória acadêmica e formatos institucionais avançados para pós-graduação e publicação.
