@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>El Orientador — Scanner Web</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 14px;
+      width: 340px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #fbf8f3;
+      color: #1f1d1a;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    h1 { font-size: 15px; margin: 0 0 4px; color: #1f1d1a; }
+    .sub { font-size: 12px; color: #6e675f; margin-bottom: 12px; }
+    .card {
+      background: #ffffff;
+      border: 1px solid #e4ddd0;
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+    .status { font-size: 12px; font-weight: 600; margin-bottom: 10px; }
+    .status.ok { color: #2f6b3d; }
+    .status.off { color: #b45309; }
+    label { display: block; font-size: 11px; font-weight: 600; color: #6e675f; margin: 8px 0 4px; }
+    input, select {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 7px 8px;
+      border-radius: 7px;
+      border: 1px solid #d5ccbc;
+      background: #fbf8f3;
+      font-size: 12px;
+      color: #1f1d1a;
+    }
+    button {
+      width: 100%;
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: none;
+      background: #5b3a9e;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: #efe9de;
+      color: #1f1d1a;
+      border: 1px solid #d5ccbc;
+    }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .msg { font-size: 12px; margin-top: 8px; color: #5b3a9e; }
+    .err { color: #a61b1b; }
+    .meta-title { font-weight: 600; color: #1f1d1a; margin-bottom: 4px; }
+    .meta-sub { font-size: 11px; color: #6e675f; }
+  </style>
+</head>
+<body>
+  <h1>El Orientador · Scanner Web</h1>
+  <div class="sub">Índice local em RAM — sem salvar texto protegido.</div>
+  <div id="status" class="status off">Verificando conexão local…</div>
+
+  <div class="card">
+    <div style="font-weight:600; margin-bottom:4px;">Livro web aberto nesta aba</div>
+    <div class="meta-sub">Use em Minha Biblioteca, Pearson, Pressbooks ou leitores da editora já autenticados.</div>
+    <button id="btn-offer">Oferecer livro aberto ao Scanner</button>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:600; margin-bottom:4px;">Clipper Acadêmico (1 clique)</div>
+    <div id="clip-preview" class="meta-sub">Analisando metadados desta aba…</div>
+    <label for="token-input">Token da sua sessão (copie em Referências › Scanner Web)</label>
+    <input id="token-input" type="password" placeholder="Cole o token JWT do El Orientador" />
+    <label for="project-select">Projeto de destino</label>
+    <select id="project-select"><option value="">Informe o token para carregar projetos</option></select>
+    <button id="btn-clip" class="secondary">Salvar referência no projeto</button>
+  </div>
+
+  <div id="feedback" class="msg"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

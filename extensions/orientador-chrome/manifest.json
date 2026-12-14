@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "El Orientador — Scanner Web & Clipper",
+  "version": "0.1.0",
+  "description": "Lê livros web sob demanda na sua sessão autenticada e captura referências do Google Acadêmico, SciELO e CAPES sem salvar textos protegidos.",
+  "permissions": ["scripting", "activeTab", "tabs", "storage", "alarms"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "host_permissions": ["http://localhost:3000/*", "http://127.0.0.1:8000/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "El Orientador — Scanner Web & Clipper",
+    "default_popup": "popup.html"
+  }
+}
