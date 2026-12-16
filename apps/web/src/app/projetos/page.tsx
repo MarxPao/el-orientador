@@ -247,9 +247,9 @@ export default function ProjetosPage() {
           </div>
         )}
 
-        {/* Lista de projetos: o primeiro é o foco de retomada com CTA primário único */}
+        {/* Lista de projetos com ação principal consistente em cada card */}
         <ul className="space-y-5">
-          {projects?.map((p, index) => {
+          {projects?.map((p) => {
             const summary = summaries[p.id];
             const unavailable = summary?.unavailable === true;
             const doneCount = summary?.doneCount ?? 0;
@@ -261,7 +261,6 @@ export default function ProjetosPage() {
                 : 0;
             const phase = summary?.phase ?? "Não iniciado";
             const phaseClass = PHASE_COLORS[phase] ?? "bg-borda text-locked";
-            const isLead = index === 0;
 
             return (
               <li
@@ -358,19 +357,13 @@ export default function ProjetosPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {isLead ? (
-                      <Button
-                        type="button"
-                        variant="primary"
-                        onClick={() => router.push(`/projetos/${p.id}/arvore`)}
-                      >
-                        {summary?.nextStepTitle ? "Continuar pesquisa" : "Abrir árvore"}
-                      </Button>
-                    ) : (
-                      <Link href={`/projetos/${p.id}/arvore`} className={navLinkPrimaryCls}>
-                        Árvore
-                      </Link>
-                    )}
+                    <Button
+                      type="button"
+                      variant="primary"
+                      onClick={() => router.push(`/projetos/${p.id}/arvore`)}
+                    >
+                      {summary?.nextStepTitle ? "Continuar projeto" : "Abrir projeto"}
+                    </Button>
                     <Link href={`/projetos/${p.id}/editor`} className={navLinkPrimaryCls}>
                       Editor
                     </Link>

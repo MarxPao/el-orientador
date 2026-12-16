@@ -7,6 +7,7 @@ from __future__ import annotations
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
 
+from .. import storage as file_store
 from ..authorship import compute_project_authorship, count_words
 from ..main_models import TextCompareIn
 from ..text_analysis import (
@@ -63,12 +64,29 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:
         existing_claims = ctx.repo.list_claims(document_id)
         if not existing_claims:
             pages = ctx.repo.get_pages(document_id)
-            if not pages and doc.get("storage_path"):
+            if not pages:
+                if not doc.get("storage_path"):
+                    raise HTTPException(
+                        status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        "Esta referência ainda não tem PDF anexado. Anexe o arquivo PDF para extrair trechos verificados.",
+                    )
+                try:
+                    pdf_path = file_store.resolve(ctx.storage_dir, doc["storage_path"])
+                except file_store.StorageError as exc:
+                    raise HTTPException(
+                        status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        "O arquivo PDF desta referência não foi encontrado no servidor. Envie o PDF novamente.",
+                    ) from exc
                 from ..jobs import parse_pdf
                 from ..errors import record as record_error
                 try:
-                    pages = parse_pdf(ctx.storage_dir / doc["storage_path"])
+                    pages = parse_pdf(pdf_path)
                     ctx.repo.save_pages(document_id, pages)
+                except FileNotFoundError as exc:
+                    raise HTTPException(
+                        status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        "O arquivo PDF desta referência não foi encontrado no servidor. Envie o PDF novamente.",
+                    ) from exc
                 except Exception as exc:
                     record_error(ctx.repo, "dissect", exc, f"documents/{document_id}/dissect")
                     ctx.repo.update_document(document_id, status="failed", stage="parse_failed")
@@ -76,12 +94,20 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:
                         status.HTTP_422_UNPROCESSABLE_ENTITY,
                         f"Falha na leitura do PDF ({type(exc).__name__}): o arquivo pode estar corrompido ou em formato ilegível.",
                     ) from exc
-            if pages:
-                extracted = extract_verified_passages_deterministic(pages, doc.get("title") or "Documento")
-                if extracted:
-                    ctx.repo.add_claims(document_id, extracted, "deterministic_dissector_v1", "dissect_v1")
-                    ctx.repo.update_document(document_id, status="extracted")
-                    ctx.repo.log_ai_usage(project_id, "dissect_pdf", document_id, "deterministic_dissector_v1", "dissect_v1")
+            if not pages or not any((p or "").strip() for p in pages):
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    "O PDF não possui camada de texto legível (pode ser um arquivo escaneado como imagem). Envie uma versão com OCR ou texto pesquisável.",
+                )
+            extracted = extract_verified_passages_deterministic(pages, doc.get("title") or "Documento")
+            if not extracted:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    "Não foi possível localizar trechos literais verificáveis neste PDF. Confira se o arquivo possui parágrafos de texto legível.",
+                )
+            ctx.repo.add_claims(document_id, extracted, "deterministic_dissector_v1", "dissect_v1")
+            ctx.repo.update_document(document_id, status="extracted")
+            ctx.repo.log_ai_usage(project_id, "dissect_pdf", document_id, "deterministic_dissector_v1", "dissect_v1")
         docs = ctx.repo.list_documents(project_id)
         docs_by_id = {d["id"]: d for d in docs}
         raw_claims = _build_raw_claims(project_id, docs_by_id)

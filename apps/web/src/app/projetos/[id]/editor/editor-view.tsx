@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -144,6 +144,13 @@ function parseAnchoredComment(raw: string): { anchor: string | null; body: strin
 
 export default function EditorView({ id }: { id: string }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const requestedSectionId = searchParams.get("section");
+  const requestedTab = searchParams.get("tab");
+  const requestedSub = searchParams.get("sub");
+  const requestedClaimA = searchParams.get("claimA");
+  const requestedClaimB = searchParams.get("claimB");
+  const requestedDoc = searchParams.get("doc");
   const [project, setProject] = useState<Project | null>(null);
   const [sections, setSections] = useState<Section[]>([]);
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
@@ -369,20 +376,48 @@ export default function EditorView({ id }: { id: string }) {
           setPrism(authData.project);
           setSectionPrisms(authData.sections || {});
         }
+        if (requestedTab === "analysis") {
+          setActiveTab("analysis");
+        }
+        if (
+          requestedSub === "dissect" ||
+          requestedSub === "compare" ||
+          requestedSub === "boxcar"
+        ) {
+          setAnalysisSubTab(requestedSub);
+        }
         if (analysisData) {
           setTextAnalysis(analysisData);
           if (analysisData.document_guides.length > 0) {
-            setSelectedDocGuideId(analysisData.document_guides[0].document_id);
+            const preferredDoc =
+              requestedDoc &&
+              analysisData.document_guides.some((d) => d.document_id === requestedDoc)
+                ? requestedDoc
+                : analysisData.document_guides[0].document_id;
+            setSelectedDocGuideId(preferredDoc);
           }
-          if (analysisData.enriched_claims.length >= 2) {
-            setClaimAId(analysisData.enriched_claims[0].id);
-            setClaimBId(analysisData.enriched_claims[1].id);
-          } else if (analysisData.enriched_claims.length === 1) {
-            setClaimAId(analysisData.enriched_claims[0].id);
-            setClaimBId(analysisData.enriched_claims[0].id);
+          if (analysisData.enriched_claims.length > 0) {
+            const hasA =
+              requestedClaimA &&
+              analysisData.enriched_claims.some((c) => c.id === requestedClaimA);
+            const hasB =
+              requestedClaimB &&
+              analysisData.enriched_claims.some((c) => c.id === requestedClaimB);
+            const firstId = analysisData.enriched_claims[0].id;
+            const secondId = (
+              analysisData.enriched_claims[1] ?? analysisData.enriched_claims[0]
+            ).id;
+            setClaimAId(hasA ? requestedClaimA : firstId);
+            setClaimBId(hasB ? requestedClaimB : secondId);
           }
         }
-        if (secData.length > 0 && !selectedSectionId) {
+        const preferred =
+          requestedSectionId && secData.some((s) => s.id === requestedSectionId)
+            ? requestedSectionId
+            : null;
+        if (preferred) {
+          setSelectedSectionId(preferred);
+        } else if (secData.length > 0 && !selectedSectionId) {
           setSelectedSectionId(secData[0].id);
         }
       })
@@ -399,6 +434,12 @@ export default function EditorView({ id }: { id: string }) {
       cancelled = true;
     };
   }, [id, router, selectedSectionId]);
+
+  useEffect(() => {
+    if (requestedSectionId && sections.some((s) => s.id === requestedSectionId)) {
+      setSelectedSectionId(requestedSectionId);
+    }
+  }, [requestedSectionId, sections]);
 
   useEffect(() => {
     if (!editor || !activeSection) return;
@@ -2149,7 +2190,7 @@ export default function EditorView({ id }: { id: string }) {
                       }`}
                     >
                       {anchor && (
-                        <blockquote className="rounded-[6px] bg-orange/20 px-2.5 py-1.5 font-serif-academic text-[13px] italic text-ink border-l-2 border-orange">
+                        <blockquote className="rounded-[6px] border border-orange/45 bg-orange/20 px-2.5 py-1.5 font-serif-academic text-[13px] italic text-ink">
                           &ldquo;{anchor}&rdquo;
                         </blockquote>
                       )}

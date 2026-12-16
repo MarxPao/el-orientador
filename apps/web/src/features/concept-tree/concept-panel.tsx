@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import Link from "next/link";
 import { api, type Concept, type ConceptBranch, type ConceptSectionPath, type ConceptTreeData } from "@/lib/api";
 import { EvidenceList } from "./concept-evidence";
 import type { EvidenceState } from "./evidence";
@@ -156,14 +157,16 @@ export function ConceptPanel({
 
   return (
     <div>
-      <p className="mb-1 text-[13px] text-locked">{branch ? `Ramo ${branch.label}` : "Sem ramo"}</p>
-      <h2 className="mb-2 font-editorial text-[26px] leading-[1.1] tracking-[-0.02em] text-ink">{concept.label}</h2>
-      <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-[3px] text-[13px] font-medium ${chipCls}`}>
-        <StateIcon state={concept.state} className="h-[13px] w-[13px]" />
-        {stateLabel(concept.state)}
-      </span>
+      <h2 className="mb-1 font-editorial text-[26px] leading-[1.1] tracking-[-0.02em] text-ink">{concept.label}</h2>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-[3px] text-[13px] font-medium ${chipCls}`}>
+          <StateIcon state={concept.state} className="h-[13px] w-[13px]" />
+          {stateLabel(concept.state)}
+        </span>
+        <span className="text-[13px] text-locked">{branch ? `Ramo ${branch.label}` : "Sem ramo"}</span>
+      </div>
 
-      <EvidenceList concept={concept} evidence={evidence} />
+      <EvidenceList concept={concept} evidence={evidence} projectId={projectId} />
 
       <h3 className={H3}>Requer</h3>
       {requires.length === 0 && <p className="text-[14px] text-locked">Nenhum pré-requisito ainda.</p>}
@@ -207,8 +210,18 @@ export function ConceptPanel({
             ))}
             {sections.map((s) => (
               <li key={s.section_id} className={ROW}>
-                <span>{s.title}</span>
-                <span className="ml-auto text-[13px] text-locked">Seção</span>
+                <Link
+                  href={`/projetos/${projectId}/editor?section=${s.section_id}`}
+                  className="font-medium text-ink hover:text-purple underline decoration-[var(--border)] underline-offset-2"
+                >
+                  {s.title}
+                </Link>
+                <Link
+                  href={`/projetos/${projectId}/editor?section=${s.section_id}`}
+                  className="ml-auto text-[13px] font-medium text-purple hover:underline"
+                >
+                  Abrir seção →
+                </Link>
               </li>
             ))}
           </ul>
@@ -256,17 +269,24 @@ export function ConceptPanel({
   );
 }
 
-export function SectionPanel({ section }: { section: ConceptSectionPath }) {
+export function SectionPanel({ section, projectId }: { section: ConceptSectionPath; projectId: string }) {
   return (
-    <div>
-      <p className="mb-1 text-[13px] text-locked">Seção do manuscrito</p>
-      <h2 className="mb-3 font-editorial text-[24px] leading-[1.15] text-ink">{section.title}</h2>
-      <p className="text-[15px] tabular-nums text-locked">
-        {section.understood} de {section.total} conceitos do caminho compreendidos
-      </p>
+    <div className="space-y-4">
+      <div>
+        <h2 className="mb-1.5 font-editorial text-[24px] leading-[1.15] text-ink">{section.title}</h2>
+        <p className="text-[14px] tabular-nums text-locked">
+          Seção do manuscrito · {section.understood} de {section.total} conceitos do caminho compreendidos
+        </p>
+      </div>
       {section.path_concept_ids.length === 0 && (
-        <p className="mt-3 text-[14px] text-locked">Nenhum conceito vinculado a esta seção ainda.</p>
+        <p className="text-[14px] text-locked">Nenhum conceito vinculado a esta seção ainda.</p>
       )}
+      <Link
+        href={`/projetos/${projectId}/editor?section=${section.section_id}`}
+        className="inline-flex min-h-[44px] w-full items-center justify-center rounded-[10px] bg-purple px-4 text-[15px] font-medium text-paper transition-transform duration-150 active:scale-[0.98]"
+      >
+        Abrir seção no Editor →
+      </Link>
     </div>
   );
 }

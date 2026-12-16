@@ -505,9 +505,11 @@ export default function AdvisorCohortDashboardPage() {
                           <span className="border border-brand-red/30 bg-brand-red/10 text-brand-red rounded-[6px] px-2 py-0.5 text-[11px] font-semibold">
                             Banca: Indisponível
                           </span>
-                        ) : s.governance.banca_verdict ? (
+                        ) : s.governance.banca_status === "completed" ? (
                           <span className="border border-purple/30 bg-purple/10 text-purple rounded-[6px] px-2 py-0.5 text-[11px] font-semibold">
-                            Banca: {s.governance.banca_verdict} ({s.governance.banca_score}/10)
+                            {s.governance.banca_points == null
+                              ? "Banca simulada realizada"
+                              : `Banca simulada: ${s.governance.banca_points} ${s.governance.banca_points === 1 ? "ponto" : "pontos"} a reforçar`}
                           </span>
                         ) : null}
                       </div>

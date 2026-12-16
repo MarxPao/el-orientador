@@ -96,3 +96,70 @@ def test_repo_get_beta_metrics_signals_indisponivel_on_failure(monkeypatch):
     assert fb["average_evidence_trust"] is None
     assert fb["average_relief_level"] is None
     assert fb["pricing_preferences"] is None
+
+
+def test_dissect_without_pdf_returns_422_instead_of_silent_200():
+    """Calling /dissect on a metadata-only reference (no PDF) must fail visibly with 422."""
+    repo = InMemoryRepo()
+    user = repo.create_user("student@usp.br", "Estudante", hash_password("pass123"))
+    project = repo.create_project(user["id"], {"title": "TCC Test", "work": "tcc"})
+    doc = repo.create_document(project["id"], {
+        "title": "Referência sem PDF",
+        "storage_path": None,
+        "analysis": "abstract_only",
+        "status": "pending",
+    })
+
+    app = create_app(repo=repo)
+    client = TestClient(app)
+    headers = {"Authorization": f"Bearer {create_token(user['id'])}"}
+
+    res = client.post(f"/projects/{project['id']}/documents/{doc['id']}/dissect", headers=headers)
+    assert res.status_code == 422
+    assert "PDF" in res.json()["detail"]
+
+
+def test_attach_pdf_then_dissect_extracts_verified_passages(tmp_path, monkeypatch):
+    """Attaching a PDF to an existing metadata-only reference enables /dissect and extracts verified quotes."""
+    repo = InMemoryRepo()
+    user = repo.create_user("student@usp.br", "Estudante", hash_password("pass123"))
+    project = repo.create_project(user["id"], {"title": "TCC Test", "work": "tcc"})
+    doc = repo.create_document(project["id"], {
+        "title": "Alencar e seus Leitores",
+        "storage_path": None,
+        "analysis": "abstract_only",
+        "status": "pending",
+    })
+
+    class _NoopQueue:
+        def enqueue(self, document_id: str) -> None:
+            pass
+
+    app = create_app(repo=repo, storage_dir=tmp_path, job_queue=_NoopQueue())
+    client = TestClient(app)
+    headers = {"Authorization": f"Bearer {create_token(user['id'])}"}
+
+    sample_text = (
+        "A recepção crítica dos romances de José de Alencar revelou tensões entre a estética romântica e a expectativa moral do público leitor oitocentista. "
+        "Entretanto, o sucesso comercial dos folhetins mostrou que a imprensa periódica ampliou significativamente o alcance literário na corte."
+    )
+    monkeypatch.setattr("app.jobs.parse_pdf", lambda path: [sample_text])
+
+    attach_res = client.post(
+        f"/projects/{project['id']}/documents/{doc['id']}/pdf",
+        headers=headers,
+        files={"file": ("artigo.pdf", b"%PDF-1.4\n%test\n", "application/pdf")},
+    )
+    assert attach_res.status_code == 200
+    assert attach_res.json()["storage_path"] == f"{project['id']}/{doc['id']}.pdf"
+
+    dissect_res = client.post(
+        f"/projects/{project['id']}/documents/{doc['id']}/dissect",
+        headers=headers,
+    )
+    assert dissect_res.status_code == 200
+    guides = dissect_res.json()["document_guides"]
+    assert len(guides) == 1
+    assert guides[0]["has_pdf"] is True
+    assert guides[0]["claims_count"] >= 2
+    assert len(guides[0]["passages"]) >= 2

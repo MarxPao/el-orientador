@@ -329,8 +329,8 @@ def test_cohort_banca_failure_returns_indisponivel(monkeypatch):
     gov = s_data["governance"]
 
     assert gov["banca_status"] == "indisponivel"
-    assert gov["banca_verdict"] is None
-    assert gov["banca_score"] is None
+    assert gov["banca_points"] is None
+    assert "banca_verdict" not in gov and "banca_score" not in gov  # no grade or verdict (GP5)
 
     # CSV deve exibir 'Indisponível' na coluna de banca
     csv_out = export_cohort_summary_csv(dashboard)

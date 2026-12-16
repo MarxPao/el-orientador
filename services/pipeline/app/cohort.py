@@ -133,8 +133,7 @@ def compute_student_overview(repo: Repo, project: dict[str, Any]) -> dict[str, A
         authorship_status = "indisponivel"
 
     # Oral Defense Simulation Status
-    banca_verdict = None
-    banca_score = None
+    banca_points = None  # points to reinforce found in the latest simulation; no grade or verdict (GP5)
     banca_status = "none"
     try:
         banca_sessions = repo.list_banca_sessions(project_id)
@@ -142,15 +141,14 @@ def compute_student_overview(repo: Repo, project: dict[str, Any]) -> dict[str, A
             latest = banca_sessions[0]
             rep = latest.get("final_report")
             if rep:
-                banca_verdict = rep.get("verdict_title")
-                banca_score = rep.get("overall_score")
+                # reports from before 2026-12-14 carry a grade and a verdict: never shown again
+                banca_points = len(rep["pontos_a_reforcar"]) if "pontos_a_reforcar" in rep else None
                 banca_status = "completed"
             else:
                 banca_status = "in_progress"
     except Exception as exc:
         record_error(repo, "cohort", exc, f"cohort/banca_sessions project={project_id}")
-        banca_verdict = None
-        banca_score = None
+        banca_points = None
         banca_status = "indisponivel"
 
     return {
@@ -197,8 +195,7 @@ def compute_student_overview(repo: Repo, project: dict[str, Any]) -> dict[str, A
             "requires_disclosure": requires_disclosure,
             "authorship_status": authorship_status,
             "banca_status": banca_status,
-            "banca_verdict": banca_verdict,
-            "banca_score": banca_score,
+            "banca_points": banca_points,
         },
     }
 
@@ -280,8 +277,9 @@ def export_cohort_summary_csv(cohort_data: dict[str, Any]) -> str:
 
         if s["governance"].get("banca_status") == "indisponivel":
             banca_str = "Indisponível"
-        elif s["governance"]["banca_verdict"]:
-            banca_str = f"{s['governance']['banca_verdict']} ({s['governance']['banca_score']}/10)"
+        elif s["governance"].get("banca_status") == "completed":
+            pts = s["governance"].get("banca_points")
+            banca_str = "Realizada" if pts is None else f"Realizada: {pts} ponto(s) a reforçar"
         else:
             banca_str = "Não realizada"
 

@@ -239,7 +239,7 @@ export default function ConceptTreeView({ id }: { id: string }) {
                   onChanged={reload}
                 />
               )}
-              {!selectedConcept && selectedSection && <SectionPanel section={selectedSection} />}
+              {!selectedConcept && selectedSection && <SectionPanel section={selectedSection} projectId={id} />}
               {!selectedConcept && !selectedSection && needsCentral && (
                 <CentralPicker concepts={data.concepts} projectId={id} onChanged={reload} />
               )}

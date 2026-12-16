@@ -141,7 +141,9 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:
             client=ctx.client,
         )
 
-        student_turn["rubric_scores"] = evaluation.get("rubric_scores")
+        # no score: findings tied to the student's own words (app/judgment.py), or None when not checked
+        student_turn["findings"] = evaluation.get("findings")
+        student_turn["criteria_met"] = evaluation.get("criteria_met")
         student_turn["feedback"] = evaluation.get("turn_feedback")
 
         examiner_turn = {
@@ -167,7 +169,7 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:
         return {
             "session": updated,
             "latest_evaluation": {
-                "rubric_scores": evaluation.get("rubric_scores"),
+                "findings": evaluation.get("findings"),
                 "feedback": evaluation.get("turn_feedback"),
             },
         }

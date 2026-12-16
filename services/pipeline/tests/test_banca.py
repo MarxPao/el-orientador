@@ -19,6 +19,9 @@ from app.repo import InMemoryRepo
 
 
 class MockBancaLLM:
+    """Scripted model: asks questions, and for the judgment harness flags "afirmacao_com_fonte" with a quote taken
+    from the student's own answer. It also tries to flatter, which the harness must strip."""
+
     def __init__(self):
         self.model = "mock-banca-model"
         self.calls = []
@@ -26,35 +29,25 @@ class MockBancaLLM:
     def complete_json(self, system: str, user: str, schema: dict) -> dict:
         self.calls.append({"system": system, "user": user, "schema": schema})
         props = schema.get("properties", {})
-        # Conclude report response
-        if "verdict" in props:
+        if "checks" in props:  # judgment harness
+            text = user.split('"""')[1].strip()
+            quote = text[:40]
             return {
-                "verdict": "apto_com_louvor",
-                "verdict_title": "Apto com Louvor — Excelente Sustentação Oral",
-                "overall_score": 9.2,
-                "strengths": ["Firmeza argumentativa", "Articulação de evidências"],
-                "vulnerabilities": ["Delimitação temporal restrita"],
-                "recommendations": ["Aprofundar contraexemplos teóricos", "Revisar notas de rodapé", "Praticar síntese temporal"],
+                "skeleton": [{"role": "tese", "quote": quote}],
+                "checks": [
+                    {"criterion": "responde_a_pergunta", "verdict": "atende", "quote": quote},
+                    {"criterion": "afirmacao_com_fonte", "verdict": "nao_atende", "quote": quote,
+                     "issue": "Excelente esforço. A afirmação não traz autor nem dado.",
+                     "question": "Que fonte do seu acervo sustenta isso?"},
+                    {"criterion": "reconhece_limite", "verdict": "nao_se_aplica"},
+                ],
             }
-        # Turn evaluation response
-        if "rubric_scores" in props:
+        if "question" in props:  # examiner question
             return {
-                "rubric_scores": {
-                    "dominio_conteudo": 3,
-                    "fundamentacao_evidencias": 2,
-                    "coerencia_metodologica": 3,
-                    "postura_argumentativa": 2,
-                },
-                "turn_feedback": "Argumentação consistente e segura diante das objeções da banca.",
-                "next_question": "Como você contra-argumenta frente à teoria divergente de Silva (2019)?",
+                "question": "Ótima resposta! Como você contra-argumenta frente à teoria divergente de Silva (2019)?",
                 "focus_area": "fundamentacao",
             }
-        # Opening question response
-        return {
-            "question": "Qual é a principal limitação metodológica do seu corpus analítico?",
-            "focus_area": "metodologia",
-            "examiner_tone": "estrito",
-        }
+        raise AssertionError("unexpected schema")
 
 
 def make_test_client(client=None):
@@ -130,23 +123,24 @@ def test_banca_deterministic_scaffold_without_llm():
     op_const = generate_opening_question(ctx, "construtivo", client=None)
     assert "avança o estado da arte" in op_const["question"] or "impacto" in op_const["question"]
 
-    # Turn evaluation without LLM
+    # Turn evaluation without LLM: no score, no canned praise, the student is told nothing was checked
     answer = "Segundo Santos (2021), a limitação da nossa amostra de 120 alunos é reconhecida no método, mas o estudo demonstra relevância estatística."
     eval_res = evaluate_turn_and_reply(ctx, "estrito", [{"speaker": "examiner", "content": op_strict["question"]}], answer, client=None)
-    assert "rubric_scores" in eval_res
-    assert eval_res["rubric_scores"]["dominio_conteudo"] >= 2
+    assert eval_res["rubric_scores"] is None and eval_res["findings"] is None
+    assert "não foi conferida" in eval_res["turn_feedback"]
+    assert "Boa fundamentação" not in eval_res["turn_feedback"] and "maturidade" not in eval_res["turn_feedback"]
     assert "next_question" in eval_res
 
-    # Final report without LLM
+    # Final report without LLM: formative, no grade, no verdict (GP5)
     turns = [
         {"speaker": "examiner", "content": op_strict["question"]},
-        {"speaker": "student", "content": answer, "rubric_scores": eval_res["rubric_scores"]},
+        {"speaker": "student", "content": answer, "findings": None},
     ]
     rep = synthesize_final_report(ctx, "estrito", turns, client=None)
-    assert rep["verdict"] in ("apto_com_louvor", "apto_com_ressalvas")
-    assert len(rep["strengths"]) >= 2
-    assert len(rep["vulnerabilities"]) >= 2
-    assert len(rep["recommendations"]) == 3
+    assert "verdict" not in rep and "overall_score" not in rep and "verdict_title" not in rep
+    assert rep["report_kind"] == "formativo_sem_nota" and "não há nota" in rep["aviso"]
+    assert rep["pontos_a_reforcar"] == [] and rep["respostas"] == 1 and rep["respostas_conferidas"] == 0
+    assert len(rep["perguntas_para_o_orientador"]) == 3
 
 
 def test_banca_with_mock_llm():
@@ -156,22 +150,27 @@ def test_banca_with_mock_llm():
     ctx = compile_defense_context(repo, p["id"])
 
     opening = generate_opening_question(ctx, "estrito", client=mock_llm)
-    assert "limitação metodológica" in opening["question"]
-    assert opening["prompt_version"] == "banca_defense_v0.1"
+    assert opening["question"].startswith("Como você contra-argumenta")  # "Ótima resposta!" stripped
+    assert opening["prompt_version"] == "v0.2"
 
-    eval_turn = evaluate_turn_and_reply(
-        ctx,
-        "estrito",
-        [{"speaker": "examiner", "content": opening["question"]}],
-        "Minha resposta detalhada sobre o método.",
-        client=mock_llm,
-    )
-    assert eval_turn["rubric_scores"]["dominio_conteudo"] == 3
-    assert "divergente de Silva" in eval_turn["next_question"]
+    answer = "Minha resposta detalhada sobre o método de amostragem adotado no estudo."
+    history = [{"speaker": "examiner", "content": opening["question"]}, {"speaker": "student", "content": answer}]
+    eval_turn = evaluate_turn_and_reply(ctx, "estrito", history, answer, client=mock_llm)
+    assert eval_turn["rubric_scores"] is None
+    assert [f["criterion"] for f in eval_turn["findings"]] == ["afirmacao_com_fonte"]
+    finding = eval_turn["findings"][0]
+    assert finding["quote"] in answer and finding["votes"] == 3
+    assert "Excelente" not in finding["issue"] and finding["issue"].startswith("A afirmação não traz")
+    assert [m["criterion"] for m in eval_turn["criteria_met"]] == ["responde_a_pergunta"]
+    assert "Você disse" in eval_turn["turn_feedback"] and "Ótima" not in eval_turn["next_question"]
 
-    rep = synthesize_final_report(ctx, "estrito", [], client=mock_llm)
-    assert rep["verdict"] == "apto_com_louvor"
-    assert rep["overall_score"] >= 9.0
+    turns = history + [{"speaker": "student", "content": answer, "findings": eval_turn["findings"],
+                        "criteria_met": eval_turn["criteria_met"]}]
+    rep = synthesize_final_report(ctx, "estrito", turns, client=mock_llm)
+    assert "verdict" not in rep and "overall_score" not in rep
+    assert [p_["criterion"] for p_ in rep["pontos_a_reforcar"]] == ["afirmacao_com_fonte"]
+    assert [m["criterion"] for m in rep["criterios_atendidos"]] == ["responde_a_pergunta"]
+    assert rep["respostas_conferidas"] == 1
 
 
 def test_banca_api_endpoints_lifecycle():
@@ -228,7 +227,8 @@ def test_banca_api_endpoints_lifecycle():
     updated_turns = turn_res["session"]["turns"]
     assert len(updated_turns) == 3  # Q1, A1, Q2
     assert updated_turns[1]["speaker"] == "student"
-    assert updated_turns[1]["rubric_scores"] is not None
+    assert updated_turns[1]["findings"] is None  # no model: nothing was checked, and the turn says so
+    assert "rubric_scores" not in updated_turns[1]
     assert updated_turns[2]["speaker"] == "examiner"
 
     # 6. POST /projects/{id}/banca/sessions/{sid}/conclude (conclude session)
@@ -237,8 +237,9 @@ def test_banca_api_endpoints_lifecycle():
     concluded_sess = r_conclude.json()["session"]
     assert concluded_sess["status"] == "completed"
     assert concluded_sess["final_report"] is not None
-    assert "verdict" in concluded_sess["final_report"]
-    assert len(concluded_sess["final_report"]["recommendations"]) == 3
+    report = concluded_sess["final_report"]
+    assert "verdict" not in report and "overall_score" not in report
+    assert report["report_kind"] == "formativo_sem_nota" and report["respostas"] == 1
 
     # 7. Submitting turn after concluded returns 400
     r_turn_after = client.post(
@@ -267,6 +268,6 @@ def test_banca_ai_usage_logging_with_mock():
     client.post(f"/projects/{pid}/banca/sessions/{sid}/turn", json={"answer": "Minha sustentação teórica."}, headers=headers)
     assert any(log["action"] == "banca_defense_turn" for log in repo.ai_usage)
 
-    # Conclude session
+    # Conclude session: the report is built from the checked turns, no AI call, so nothing to log (Regra 5)
     client.post(f"/projects/{pid}/banca/sessions/{sid}/conclude", headers=headers)
-    assert any(log["action"] == "banca_defense_conclude" for log in repo.ai_usage)
+    assert not any(log["action"] == "banca_defense_conclude" for log in repo.ai_usage)

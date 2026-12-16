@@ -19,6 +19,7 @@ Diferenciais: (1) árvore de progresso estilo árvore tecnológica, (2) mapa de 
 10. **Distribuição desktop:** frontend estático (`output: "export"`, rotas por query string) e API local (`127.0.0.1`). Features que dependem de infraestrutura na internet ficam fora do beta desktop até decisão explícita do dono do produto.
 11. **Confirmação explícita de datas, exigências e regras de IA de terceiros (Contrato):** itens extraídos de editais/enunciados sempre aparecem com trecho literal (`>= 20` chars) e página verificados por código (`verify_quotes.py`); `deadline` e `ai_rule` exigem confirmação explícita com o valor visível (digitação/seleção da data). A `ai_rule` confirmada bloqueia o Gradiente de Autonomia acima da zona permitida (Variante A); rejeitá-la reabre lacuna e grava obrigatoriamente em `ConfirmationEvent`.
 12. **Revisão por critério nunca prevê nota:** mostra o trecho do aluno que atende ou não atende ao critério, sem estimar nota ou probabilidade de aprovação.
+13. **IA não dá veredito sobre o trabalho do aluno:** todo julgamento de texto ou resposta do aluno passa por `services/pipeline/app/judgment.py` (achados com trecho literal verificado, maioria de 3 amostras, sem elogio, sem nota, sem aprovação). Relevância, originalidade e expectativa da banca são perguntas para o orientador humano. Ver `.agents/skills/julgamento-ia/SKILL.md`; travado por `tests/test_judgment_architecture.py`.
 
 ## Regras de comportamento para agentes
 - **Rotule cada afirmação** como `[Verificado]`, `[Relatado]` ou `[Hipótese]`. Se não conferiu, não é `[Verificado]`.

@@ -257,6 +257,32 @@ export async function uploadDocumentPdf(
   return data;
 }
 
+export async function attachDocumentPdf(
+  projectId: string,
+  documentId: string,
+  file: File
+): Promise<Document> {
+  const token = getToken();
+  const fd = new FormData();
+  fd.append("file", file);
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/projects/${projectId}/documents/${documentId}/pdf`, {
+      method: "POST",
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: fd,
+    });
+  } catch {
+    throw new ApiError(0, "Não foi possível conectar ao servidor para anexar o PDF.");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new ApiError(res.status, data?.detail ?? "Não foi possível anexar o PDF.");
+  }
+  return data;
+}
+
 export const RELATION_LABELS: Record<string, string> = {
   apoia: "apoia",
   contrasta: "contrasta com",
@@ -629,6 +655,9 @@ export type DocumentGuide = {
   title: string;
   authors: string[];
   year: number | null;
+  doi?: string | null;
+  has_pdf?: boolean;
+  parse_quality?: number | null;
   status: string;
   claims_count: number;
   core_thesis: string;
@@ -1199,23 +1228,35 @@ export type BancaTurn = {
   speaker: "examiner" | "student";
   content: string;
   focus_area?: string;
-  rubric_scores?: {
-    dominio_conteudo: number;
-    fundamentacao_evidencias: number;
-    coerencia_metodologica: number;
-    postura_argumentativa: number;
-  };
+  /** Points found in this answer by the judgment harness; null when the answer was not checked (no AI). */
+  findings?: JudgmentFinding[] | null;
+  criteria_met?: JudgmentMet[] | null;
   feedback?: string;
   created_at: string;
 };
 
+/** A point to reconsider, always tied to a literal quote of the student (services/pipeline/app/judgment.py). */
+export type JudgmentFinding = {
+  criterion: string;
+  criterion_label: string;
+  quote: string;
+  issue: string;
+  question: string;
+  votes: number;
+};
+
+export type JudgmentMet = { criterion: string; criterion_label: string; quote: string; votes: number };
+
+/** Formative report: no grade, no verdict, no prediction of the real committee (GP5). Reports saved before
+ * 2026-12-14 have another shape (grade and verdict) and are shown without them. */
 export type BancaFinalReport = {
-  verdict: "apto_com_louvor" | "apto_com_ressalvas" | "recomenda_revisao" | string;
-  verdict_title: string;
-  overall_score: number;
-  strengths: string[];
-  vulnerabilities: string[];
-  recommendations: string[];
+  report_kind?: "formativo_sem_nota";
+  aviso?: string;
+  pontos_a_reforcar?: JudgmentFinding[];
+  criterios_atendidos?: JudgmentMet[];
+  perguntas_para_o_orientador?: string[];
+  respostas?: number;
+  respostas_conferidas?: number;
   examiner_profile?: string;
   prompt_version?: string | null;
 };
@@ -1271,27 +1312,11 @@ export async function submitBancaTurn(
   answer: string
 ): Promise<{
   session: BancaSession;
-  latest_evaluation: {
-    rubric_scores: {
-      dominio_conteudo: number;
-      fundamentacao_evidencias: number;
-      coerencia_metodologica: number;
-      postura_argumentativa: number;
-    };
-    feedback: string;
-  };
+  latest_evaluation: { findings: JudgmentFinding[] | null; feedback: string };
 }> {
   return api<{
     session: BancaSession;
-    latest_evaluation: {
-      rubric_scores: {
-        dominio_conteudo: number;
-        fundamentacao_evidencias: number;
-        coerencia_metodologica: number;
-        postura_argumentativa: number;
-      };
-      feedback: string;
-    };
+    latest_evaluation: { findings: JudgmentFinding[] | null; feedback: string };
   }>(`/projects/${projectId}/banca/sessions/${sessionId}/turn`, {
     method: "POST",
     body: { answer },
@@ -1364,8 +1389,8 @@ export type CohortStudentOverview = {
     requires_disclosure: boolean | null;
     authorship_status?: string;
     banca_status?: string;
-    banca_verdict: string | null;
-    banca_score: number | null;
+    /** Points to reinforce in the latest simulation; never a grade or verdict (GP5). */
+    banca_points?: number | null;
   };
 };
 

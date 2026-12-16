@@ -7,6 +7,8 @@ import {
   BancaContextSummary,
   BancaSession,
   BancaTurn,
+  JudgmentFinding,
+  JudgmentMet,
   Project,
   api,
   concludeBancaSession,
@@ -33,12 +35,74 @@ function Spinner({ size = 16 }: { size?: number }) {
   );
 }
 
-function RubricBadge({ label, score }: { label: string; score: number }) {
+/** Points grouped by the student's sentence they quote, so one sentence is shown once with every criterion it
+ * misses. No score, no verdict: the judgment harness only returns findings tied to a literal quote. */
+function groupByQuote(findings: JudgmentFinding[]): { quote: string; items: JudgmentFinding[] }[] {
+  const groups: { quote: string; items: JudgmentFinding[] }[] = [];
+  for (const f of findings) {
+    const g = groups.find((x) => x.quote === f.quote);
+    if (g) g.items.push(f);
+    else groups.push({ quote: f.quote, items: [f] });
+  }
+  return groups;
+}
+
+function FindingGroup({ quote, items }: { quote: string; items: JudgmentFinding[] }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-[8px] border border-[var(--border-subtle)] bg-superficie px-3 py-2 text-center">
-      <span className="text-[11px] font-medium text-locked uppercase tracking-wider">{label}</span>
-      <span className="mt-0.5 font-editorial text-[17px] font-semibold tabular-nums text-purple">{score} / 3</span>
-    </div>
+    <li className="space-y-3">
+      {/* global .font-editorial and mark rules are unlayered, hence the "!" overrides: a light highlighter stroke,
+          not a solid orange block */}
+      <blockquote className="font-editorial !font-normal !tracking-normal text-[17px] leading-[1.65] text-ink">
+        <mark className="!bg-transparent !p-0 !rounded-none bg-[linear-gradient(transparent_58%,rgba(232,118,30,0.42)_58%)] text-ink [box-decoration-break:clone]">
+          &ldquo;{quote}&rdquo;
+        </mark>
+      </blockquote>
+      <ul className="space-y-3 border-l-2 border-borda pl-4">
+        {items.map((f, i) => (
+          <li key={`${f.criterion}-${i}`} className="space-y-1">
+            <span className="text-[13px] font-medium text-locked">{f.criterion_label}</span>
+            {f.issue && <p className="text-[14px] text-ink leading-relaxed">{f.issue}</p>}
+            <p className="text-[14px] text-purple leading-relaxed">{f.question}</p>
+          </li>
+        ))}
+      </ul>
+    </li>
+  );
+}
+
+function FindingList({ findings, className = "space-y-6" }: { findings: JudgmentFinding[]; className?: string }) {
+  return (
+    <ul className={className}>
+      {groupByQuote(findings).map((g, i) => (
+        <FindingGroup key={i} quote={g.quote} items={g.items} />
+      ))}
+    </ul>
+  );
+}
+
+function MetItem({ met }: { met: JudgmentMet }) {
+  return (
+    <li className="text-[14px] text-ink leading-relaxed">
+      <span className="font-medium text-done">{met.criterion_label}:</span>{" "}
+      <span className="font-editorial">&ldquo;{met.quote}&rdquo;</span>
+    </li>
+  );
+}
+
+function TurnCheck({ turn }: { turn: BancaTurn }) {
+  if (turn.findings && turn.findings.length > 0) {
+    return (
+      <div className="mt-4 pt-4 border-t border-borda/60">
+        <p className="text-[13px] font-medium text-[#9A4205] mb-3">
+          {turn.findings.length === 1 ? "1 ponto a reforçar" : `${turn.findings.length} pontos a reforçar`} nesta resposta
+        </p>
+        <FindingList findings={turn.findings} className="space-y-4" />
+      </div>
+    );
+  }
+  if (!turn.feedback) return null;
+  return (
+    <p className="mt-4 pt-4 border-t border-borda/60 text-[13px] text-locked leading-relaxed">{turn.feedback}</p>
   );
 }
 
@@ -207,7 +271,7 @@ function DefesaInner() {
                 Escolha o Perfil do Membro da Banca
               </h2>
               <p className="text-[13px] text-locked mb-5">
-                Selecione a postura avaliativa que deseja enfrentar para calibrar sua preparação:
+                Selecione o perfil de examinador que deseja enfrentar para calibrar sua preparação:
               </p>
 
               <div className="grid gap-4 sm:grid-cols-2">
@@ -272,8 +336,7 @@ function DefesaInner() {
 
               <div className="mt-6 flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-borda">
                 <p className="text-[12px] text-locked">
-                  A arguição avalia clareza, fundamentação em citações, rigor e postura argumentativa.
-                </p>
+                  A IA não dá nota nem prevê o resultado da banca real: cada resposta é conferida contra três critérios (responder à pergunta, citar fonte, reconhecer limites), sempre citando o que você disse.</p>
                 <Button type="button" variant="primary" onClick={handleStartSession} disabled={starting}>
                   {starting ? (
                     <>
@@ -312,8 +375,13 @@ function DefesaInner() {
                           </div>
                           <p className="text-[14px] text-ink truncate">
                             {s.final_report ? (
-                              <span className="font-medium text-done">
-                                Parecer: {s.final_report.verdict_title} ({s.final_report.overall_score}/10.0)
+                              <span className="font-medium text-ink">
+                                Concluída
+                                {s.final_report.pontos_a_reforcar
+                                  ? ` · ${s.final_report.pontos_a_reforcar.length} ${
+                                      s.final_report.pontos_a_reforcar.length === 1 ? "ponto" : "pontos"
+                                    } a reforçar`
+                                  : ""}
                               </span>
                             ) : (
                               <span className="text-locked">
@@ -403,22 +471,8 @@ function DefesaInner() {
 
                     <p className="text-[15px] leading-relaxed whitespace-pre-wrap">{turn.content}</p>
 
-                    {/* Rubricas do turno do aluno */}
-                    {!isExaminer && turn.rubric_scores && (
-                      <div className="mt-4 pt-4 border-t border-borda/60 space-y-3">
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                          <RubricBadge label="Domínio" score={turn.rubric_scores.dominio_conteudo} />
-                          <RubricBadge label="Evidências" score={turn.rubric_scores.fundamentacao_evidencias} />
-                          <RubricBadge label="Método" score={turn.rubric_scores.coerencia_metodologica} />
-                          <RubricBadge label="Postura" score={turn.rubric_scores.postura_argumentativa} />
-                        </div>
-                        {turn.feedback && (
-                          <p className="text-[12px] text-locked bg-paper/60 p-2.5 rounded-[8px] border border-borda/50 italic">
-                            Feedback da banca: &quot;{turn.feedback}&quot;
-                          </p>
-                        )}
-                      </div>
-                    )}
+                    {/* Conferência da resposta: pontos presos ao texto do aluno, sem nota */}
+                    {!isExaminer && <TurnCheck turn={turn} />}
                   </div>
                 );
               })}
@@ -449,7 +503,7 @@ function DefesaInner() {
                   >
                     {submitting ? (
                       <>
-                        <Spinner size={14} /> Avaliando resposta…
+                        <Spinner size={14} /> Conferindo resposta…
                       </>
                     ) : (
                       "Responder à Banca →"
@@ -468,7 +522,7 @@ function DefesaInner() {
               {/* Cabeçalho da Ata */}
               <div className="text-center border-b border-[var(--border-subtle)] pb-6">
                 <span className="text-[11px] font-bold uppercase tracking-widest text-locked">
-                  Comitê de Avaliação de Pós-Graduação &amp; Pesquisa
+                  Simulação formativa, sem nota
                 </span>
                 <h2 className="mt-1 font-editorial text-[24px] font-bold text-ink tracking-tight">
                   Ata de Simulação de Defesa Acadêmica
@@ -480,74 +534,78 @@ function DefesaInner() {
                 )}
               </div>
 
-              {/* Veredito e Nota Geral */}
-              <div className="panel-recessed rounded-[12px] p-5 flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-locked">Veredito da Banca</span>
-                  <p className="text-[18px] font-semibold text-ink mt-0.5">
-                    {activeSession.final_report.verdict_title}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-locked">Nota Global de Sustentação</span>
-                  <p className="font-editorial text-[28px] tabular-nums text-purple font-bold leading-none mt-0.5">
-                    {activeSession.final_report.overall_score} <span className="text-[16px] text-locked font-normal">/ 10.0</span>
-                  </p>
-                </div>
-              </div>
+              {(() => {
+                const report = activeSession.final_report;
+                if (!report.pontos_a_reforcar) {
+                  return (
+                    <p className="panel-recessed rounded-[12px] p-5 text-[14px] text-ink leading-relaxed">
+                      Esta ata foi gerada antes de 14/12/2026 com nota e veredito. Eles deixaram de ser exibidos porque
+                      eram uma previsão da banca real, que o El Orientador não faz. Inicie uma nova simulação para ver os
+                      pontos a reforçar presos às suas respostas.
+                    </p>
+                  );
+                }
+                const points = report.pontos_a_reforcar;
+                const met = report.criterios_atendidos ?? [];
+                const advisor = report.perguntas_para_o_orientador ?? [];
+                return (
+                  <>
+                    <p className="text-[14px] text-locked leading-relaxed">
+                      {report.aviso}{" "}
+                      <span className="tabular-nums">
+                        {report.respostas_conferidas ?? 0} de {report.respostas ?? 0}{" "}
+                        {report.respostas === 1 ? "resposta conferida" : "respostas conferidas"}.
+                      </span>
+                    </p>
 
-              {/* Pontos Fortes */}
-              <div>
-                <h3 className="text-[14px] font-bold uppercase tracking-wider text-done flex items-center gap-2 mb-3">
-                  <svg viewBox="0 0 16 16" fill="currentColor" className="h-4 w-4">
-                    <path d="M8 1a7 7 0 100 14A7 7 0 008 1zm3.2 5.3l-4 4a.75.75 0 01-1 0l-2-2a.75.75 0 111-1L6.7 8.8l3.5-3.5a.75.75 0 111 1z" />
-                  </svg>
-                  Pontos Fortes Demonstrados na Sustentação
-                </h3>
-                <ul className="space-y-2">
-                  {activeSession.final_report.strengths.map((str, i) => (
-                    <li key={i} className="text-[14px] text-ink leading-relaxed flex items-start gap-2">
-                      <span className="text-done font-bold shrink-0">✓</span>
-                      <span>{str}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+                    {/* Protagonista: as frases do próprio aluno que pedem reforço */}
+                    <section>
+                      <h3 className="font-editorial text-[20px] font-semibold text-ink tracking-tight mb-4">
+                        {points.length === 0
+                          ? "Nenhum ponto a reforçar nos critérios conferidos"
+                          : points.length === 1
+                            ? "1 ponto a reforçar antes da banca real"
+                            : `${points.length} pontos a reforçar antes da banca real`}
+                      </h3>
+                      {points.length > 0 ? (
+                        <FindingList findings={points} />
+                      ) : (
+                        <p className="text-[14px] text-locked leading-relaxed">
+                          Os critérios conferidos foram: responder à pergunta, sustentar afirmações com fonte e
+                          reconhecer limites. Isso não diz se a banca real vai aprovar o trabalho.
+                        </p>
+                      )}
+                    </section>
 
-              {/* Vulnerabilidades */}
-              <div>
-                <h3 className="text-[14px] font-bold uppercase tracking-wider text-[#9A4205] flex items-center gap-2 mb-3">
-                  <svg viewBox="0 0 16 16" fill="currentColor" className="h-4 w-4">
-                    <path d="M8 1a7 7 0 100 14A7 7 0 008 1zm-.75 4a.75.75 0 011.5 0v4a.75.75 0 01-1.5 0V5zm.75 7.5a1 1 0 100-2 1 1 0 000 2z" />
-                  </svg>
-                  Flancos e Vulnerabilidades Apontadas pela Banca
-                </h3>
-                <ul className="space-y-2">
-                  {activeSession.final_report.vulnerabilities.map((vuln, i) => (
-                    <li key={i} className="text-[14px] text-ink leading-relaxed flex items-start gap-2">
-                      <span className="text-[#9A4205] font-bold shrink-0">!</span>
-                      <span>{vuln}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+                    {met.length > 0 && (
+                      <section className="border-t border-borda pt-5">
+                        <h3 className="text-[14px] font-medium text-ink mb-3">Critérios atendidos, com o seu trecho</h3>
+                        <ul className="space-y-2">
+                          {met.map((m, i) => (
+                            <MetItem key={`${m.criterion}-${i}`} met={m} />
+                          ))}
+                        </ul>
+                      </section>
+                    )}
 
-              {/* Recomendações Táticas */}
-              <div>
-                <h3 className="text-[14px] font-bold uppercase tracking-wider text-purple flex items-center gap-2 mb-3">
-                  <svg viewBox="0 0 16 16" fill="currentColor" className="h-4 w-4">
-                    <path d="M2.5 3A1.5 1.5 0 001 4.5v7A1.5 1.5 0 002.5 13h11a1.5 1.5 0 001.5-1.5v-7A1.5 1.5 0 0013.5 3h-11zM2 4.5a.5.5 0 01.5-.5h11a.5.5 0 01.5.5v1.2L8.3 8.8a.5.5 0 01-.6 0L2 5.7V4.5z" />
-                  </svg>
-                  Recomendações Prioritárias para o Dia da Defesa Real
-                </h3>
-                <ol className="space-y-2 list-decimal list-inside text-[14px] text-ink leading-relaxed">
-                  {activeSession.final_report.recommendations.map((rec, i) => (
-                    <li key={i} className="pl-1">
-                      <span className="text-ink">{rec}</span>
-                    </li>
-                  ))}
-                </ol>
-              </div>
+                    {advisor.length > 0 && (
+                      <section className="border-t border-borda pt-5">
+                        <h3 className="text-[14px] font-medium text-ink mb-1">Leve ao seu orientador</h3>
+                        <p className="text-[13px] text-locked mb-3">
+                          A IA não julga estes pontos: dependem de conhecer a área e o programa.
+                        </p>
+                        <ul className="space-y-1.5">
+                          {advisor.map((q, i) => (
+                            <li key={i} className="text-[14px] text-purple leading-relaxed">
+                              {q}
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    )}
+                  </>
+                );
+              })()}
 
               {/* Ações da Ata */}
               <div className="pt-6 border-t border-borda flex flex-wrap items-center justify-between gap-3">

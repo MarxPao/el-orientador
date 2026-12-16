@@ -19,6 +19,16 @@ class MockGateClient:
 
     def complete_json(self, system: str, user: str, schema: dict) -> dict:
         self.calls.append({"system": system, "user": user})
+        if "checks" in schema.get("properties", {}):  # judgment harness at the end of the dialogue
+            text = user.split('"""')[1].strip()
+            quote = text.split("\n\n")[-1][:45]
+            return {"skeleton": [], "checks": [
+                {"criterion": "decisao_explicita", "verdict": "atende", "quote": quote},
+                {"criterion": "afirmacao_com_fonte", "verdict": "nao_atende", "quote": quote,
+                 "issue": "Muito bem pensado. O número de 15% aparece sem fonte.",
+                 "question": "De onde vem a estimativa de 15%?"},
+                {"criterion": "sem_contradicao", "verdict": "atende", "quote": quote},
+            ]}
         if self.responses:
             return self.responses.pop(0)
         return {
@@ -196,11 +206,11 @@ def test_gate_turn_with_mock_llm():
             "done": False,
         },
         {
+            # the model tries to approve and grade: the harness ignores all of it
             "message_to_student": "Excelente formulação. O problema é relevante e bem delimitado.",
             "done": True,
             "outcome": "liberar",
             "rubric_scores": {"clareza": 2, "justificativa": 2, "coerencia": 2},
-            "guidance": "Defina os objetivos gerais e específicos.",
         },
     ]
     mock_client = MockGateClient(mock_responses)
@@ -231,8 +241,16 @@ def test_gate_turn_with_mock_llm():
     )
     assert r2.status_code == 200
     assert r2.json()["done"] is True
-    assert r2.json()["outcome"] == "liberar"
-    assert r2.json()["rubric_scores"]["coerencia"] == 2
+    d2 = r2.json()
+    assert d2["outcome"] == "liberar"  # registered by the student, never "approved" by the AI
+    assert d2["rubric_scores"] is None
+    msg = d2["message_to_student"]
+    assert "Excelente" not in msg and "relevante e bem delimitado" not in msg
+    assert "Antes de seguir, vale reconsiderar" in msg and "15%" in msg and "não é uma nota nem uma aprovação" in msg
+    assert [f["criterion"] for f in d2["findings"]] == ["afirmacao_com_fonte"]
+    assert d2["findings"][0]["issue"] == "O número de 15% aparece sem fonte."
+    assert d2["findings"][0]["votes"] == 3
+    assert d2["advisor_questions"] and d2["evaluation_mode"] == "ia_harness"
 
     # Check history endpoint
     r_hist = c.get(f"/projects/{pid}/tree/nodes/problema_pesquisa/gate", headers=headers)

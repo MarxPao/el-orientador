@@ -179,11 +179,13 @@ def analyze_project_texts(
                         }
                     )
 
-        core_thesis = (
-            doc_claims[0]["statement"]
-            if doc_claims
-            else "Documento aguardando extração de trechos verificados."
-        )
+        has_pdf = bool(doc.get("storage_path"))
+        if doc_claims:
+            core_thesis = doc_claims[0]["statement"]
+        elif has_pdf:
+            core_thesis = "PDF anexado e aguardando extração de trechos literais verificados."
+        else:
+            core_thesis = "Referência importada apenas com metadados. Anexe o PDF para extrair trechos literais verificáveis."
 
         document_guides.append(
             {
@@ -191,6 +193,9 @@ def analyze_project_texts(
                 "title": doc.get("title") or "Documento sem título",
                 "authors": doc.get("authors") or [],
                 "year": doc.get("year"),
+                "doi": doc.get("doi"),
+                "has_pdf": has_pdf,
+                "parse_quality": doc.get("parse_quality"),
                 "status": doc.get("status", "ready"),
                 "claims_count": len(doc_claims),
                 "core_thesis": core_thesis,
@@ -476,10 +481,10 @@ def extract_verified_passages_deterministic(
     seen_quotes: set[str] = set()
 
     for page_idx, page_text in enumerate(pages):
-        raw_sentences = re.split(r"(?<=[.!?])\s+", page_text.strip())
+        raw_sentences = re.split(r"(?<=[.!?])\s+|\n{2,}", page_text.strip())
         for sent in raw_sentences:
             clean = re.sub(r"\s+", " ", sent).strip()
-            if len(clean) < 40 or len(clean) > 260:
+            if len(clean) < 35 or len(clean) > 320:
                 continue
             if clean.lower() in seen_quotes:
                 continue

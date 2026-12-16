@@ -6,8 +6,10 @@ import json
 
 import pytest
 
+from app.banca import QUESTION_SCHEMA as BANCA_SCHEMA
 from app.concept_links import SCHEMA as PREREQ_SCHEMA
 from app.gate import GATE_SCHEMA
+from app.judgment import SCHEMA as JUDGE_SCHEMA
 from app.pipeline.extract import SCHEMA as CLAIMS_SCHEMA
 from app.pipeline.extract import load_prompt
 from app.pipeline.extract_concepts import SCHEMA as CONCEPTS_SCHEMA
@@ -21,13 +23,16 @@ CASES = [
     ("verify_relation.md", VERIFY_SCHEMA),
     ("suggest_prerequisites.md", PREREQ_SCHEMA),
     ("socratic_gate.md", GATE_SCHEMA),
+    ("judge_text.md", JUDGE_SCHEMA),
+    ("banca_defense.md", BANCA_SCHEMA),
 ]
 
 
 @pytest.mark.parametrize("name,schema", CASES, ids=[c[0] for c in CASES])
 def test_system_text_names_every_required_key(name, schema):
     version, system, _ = load_prompt(name)
-    assert version == "v0.2"
+    if name != "judge_text.md":  # born after the fix; the others were re-versioned when their format reached the model
+        assert version != "v0.1"
     assert "Formato da resposta:" in system
     for key in schema["required"]:
         assert f'"{key}"' in system, key

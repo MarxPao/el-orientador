@@ -1,11 +1,38 @@
-import type { Concept, ProjectClaim } from "@/lib/api";
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { openPdfAtPage, type Concept, type ProjectClaim } from "@/lib/api";
 import { citationOf, highlightParts, type EvidenceState } from "./evidence";
 
 const SHOWN = 3;
 
-function Quote({ claim, term }: { claim: ProjectClaim; term: string }) {
+function Quote({
+  claim,
+  term,
+  projectId,
+}: {
+  claim: ProjectClaim;
+  term: string;
+  projectId: string;
+}) {
+  const [opening, setOpening] = useState(false);
+  const [openError, setOpenError] = useState<string | null>(null);
+
+  async function handleOpenSource() {
+    setOpening(true);
+    setOpenError(null);
+    try {
+      await openPdfAtPage(projectId, claim.document_id, claim.page_no || 1);
+    } catch {
+      setOpenError("PDF original não anexado — abra em Referências.");
+    } finally {
+      setOpening(false);
+    }
+  }
+
   return (
-    <figure className="m-0 border-l-[3px] border-orange bg-surface-muted py-2.5 pl-3.5 pr-3">
+    <figure className="m-0 rounded-[10px] border border-[var(--border-subtle)] bg-surface-muted p-3.5 space-y-2">
       <blockquote className="m-0 font-serif-academic text-[15px] leading-[1.6] text-ink">
         {"“"}
         {highlightParts(claim.quote, term).map((part, i) =>
@@ -19,15 +46,41 @@ function Quote({ claim, term }: { claim: ProjectClaim; term: string }) {
         )}
         {"”"}
       </blockquote>
-      <figcaption className="mt-1.5 text-[13px] text-locked">
-        {citationOf(claim)}, p. {claim.page_no} · trecho verificado
+      <figcaption className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-locked">
+        <span>
+          {citationOf(claim)}, p. {claim.page_no} · verificado
+        </span>
+        <button
+          type="button"
+          disabled={opening}
+          onClick={() => void handleOpenSource()}
+          className="font-semibold text-purple hover:underline cursor-pointer disabled:opacity-50"
+        >
+          {opening ? "Abrindo PDF…" : `Abrir documento (p. ${claim.page_no}) ↗`}
+        </button>
       </figcaption>
+      {openError && (
+        <p className="text-[12px] text-locked">
+          {openError}{" "}
+          <Link href={`/projetos/${projectId}/referencias`} className="font-medium text-purple underline">
+            Ir para Referências →
+          </Link>
+        </p>
+      )}
     </figure>
   );
 }
 
 /** The literal, verified passages behind a concept (Regra 1: no quote, no concept from a source). */
-export function EvidenceList({ concept, evidence }: { concept: Concept; evidence: EvidenceState }) {
+export function EvidenceList({
+  concept,
+  evidence,
+  projectId,
+}: {
+  concept: Concept;
+  evidence: EvidenceState;
+  projectId: string;
+}) {
   const claims =
     typeof evidence === "string" ? [] : evidence.filter((c) => c.concepts.some((x) => x.id === concept.id));
 
@@ -49,7 +102,7 @@ export function EvidenceList({ concept, evidence }: { concept: Concept; evidence
       )}
       <div className="space-y-2.5">
         {claims.slice(0, SHOWN).map((c) => (
-          <Quote key={c.id} claim={c} term={concept.label} />
+          <Quote key={c.id} claim={c} term={concept.label} projectId={projectId} />
         ))}
       </div>
       {claims.length > SHOWN && (
@@ -59,7 +112,7 @@ export function EvidenceList({ concept, evidence }: { concept: Concept; evidence
           </summary>
           <div className="space-y-2.5">
             {claims.slice(SHOWN).map((c) => (
-              <Quote key={c.id} claim={c} term={concept.label} />
+              <Quote key={c.id} claim={c} term={concept.label} projectId={projectId} />
             ))}
           </div>
         </details>

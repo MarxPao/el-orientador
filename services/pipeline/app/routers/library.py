@@ -139,6 +139,33 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:  # noqa: C901
             ctx.job_queue.enqueue(doc["id"])
         return ctx.repo.get_document(doc["id"])
 
+    @app.post("/projects/{project_id}/documents/{document_id}/pdf")
+    async def attach_document_pdf(
+        project_id: str,
+        document_id: str,
+        file: UploadFile = File(...),
+        user: dict = Depends(_current_user),
+    ):
+        ctx.owned_project(user, project_id)
+        doc = ctx.repo.get_document(document_id)
+        if not doc or doc["project_id"] != project_id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento não encontrado.")
+        cap = _max_pdf_bytes()
+        content = await file.read(cap + 1) if cap else await file.read()
+        if cap and len(content) > cap:
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, f"O PDF excede o limite de {cap // (1024 * 1024)} MB.")
+        if not content.startswith(b"%PDF-"):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "O arquivo enviado não é um PDF.")
+        key = f"{project_id}/{document_id}.pdf"
+        try:
+            file_store.write_atomic(ctx.storage_dir, key, content)
+        except file_store.StorageError as exc:
+            raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"Falha ao gravar arquivo: {exc}") from None
+        ctx.repo.update_document(document_id, storage_path=key, analysis="full_text", status="pending")
+        if ctx.job_queue:
+            ctx.job_queue.enqueue(document_id)
+        return ctx.repo.get_document(document_id)
+
     @app.get("/projects/{project_id}/documents/{document_id}/pdf")
     @app.get("/projects/{project_id}/documents/{document_id}/file")
     def get_document_pdf(project_id: str, document_id: str, user: dict = Depends(_current_user)):
