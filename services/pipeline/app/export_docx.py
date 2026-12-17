@@ -11,7 +11,9 @@ Generates a formatted Microsoft Word (.docx) document adhering to Brazilian ABNT
 """
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 from datetime import datetime
 from typing import Any
 
@@ -294,6 +296,36 @@ def build_docx_manuscript(
     else:
         p_empty_ref = doc.add_paragraph("[Nenhuma fonte bibliográfica cadastrada.]")
         p_empty_ref.italic = True
+
+    # ----------------------------------------------------
+    # 6. RODAPÉ DE AUDITORIA SHA-256 (de-jure/docx_forense.py)
+    # ----------------------------------------------------
+    ai_usage_count = len(repo.list_ai_usage(project_id))
+    seal_input = json.dumps(
+        {
+            "project_id": project_id,
+            "title": title,
+            "sections": [
+                {"title": s.get("title"), "text": extract_plain_text(s.get("content"))}
+                for s in sections
+            ],
+            "total_words": prism.get("total_words"),
+            "ai_usage_count": ai_usage_count,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    digest_short = hashlib.sha256(seal_input).hexdigest()[:12].upper()
+    footer_label = f"El Orientador · Auditoria de Integridade SHA-256: {digest_short} · {datetime.now().strftime('%d/%m/%Y')}"
+    for sec_page in doc.sections:
+        sec_page.footer.is_linked_to_previous = False
+        fp = sec_page.footer.paragraphs[0] if sec_page.footer.paragraphs else sec_page.footer.add_paragraph()
+        fp.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        fr = fp.add_run(footer_label)
+        fr.font.name = "Times New Roman"
+        fr.font.size = Pt(8)
+        fr.font.color.rgb = RGBColor(120, 113, 108)
 
     # Save to buffer
     buffer = io.BytesIO()

@@ -9,10 +9,14 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 from .. import storage as file_store
 from ..authorship import compute_project_authorship, count_words
-from ..main_models import TextCompareIn
+from ..concept_quality import KEYWORDS_VERSION
+from ..main_models import TabularReviewIn, TextCompareIn
+from ..pipeline.extract_concepts import store_llm_concepts
+from ..tabular_review import extract_book_map, run_tabular_review
 from ..text_analysis import (
     analyze_project_texts,
     compare_and_connect_passages,
+    dissect_pages_with_llm,
     extract_verified_passages_deterministic,
 )
 from ._ctx import AppCtx
@@ -40,6 +44,10 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:
                 "statement": c["statement"],
                 "quote": c["quote"],
                 "page_no": c["page_no"],
+                "certainty": c.get("certainty"),
+                "scope": c.get("scope") or {},
+                "model": c.get("model"),
+                "prompt_version": c.get("prompt_version"),
                 "concepts": ([{"id": c["concept_id"], "label": c["concept"]}] if c.get("concept_id") else []),
             })
         return raw
@@ -56,13 +64,22 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:
         return analyze_project_texts(project, docs, raw_claims, sections)
 
     @app.post("/projects/{project_id}/documents/{document_id}/dissect")
-    def post_dissect_document(project_id: str, document_id: str, user: dict = Depends(_current_user)):
+    def post_dissect_document(
+        project_id: str,
+        document_id: str,
+        force: bool = False,
+        user: dict = Depends(_current_user),
+    ):
         project = ctx.owned_project(user, project_id)
         doc = ctx.repo.get_document(document_id)
         if not doc or doc["project_id"] != project_id:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento não encontrado.")
         existing_claims = ctx.repo.list_claims(document_id)
-        if not existing_claims:
+        has_real_ai_claims = any(
+            c.get("prompt_version") not in (None, "dissect_v1", KEYWORDS_VERSION, "concept_def_v1")
+            for c in existing_claims
+        )
+        if force or not existing_claims or (not has_real_ai_claims and ctx.client is not None):
             pages = ctx.repo.get_pages(document_id)
             if not pages:
                 if not doc.get("storage_path"):
@@ -99,15 +116,53 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:
                     status.HTTP_422_UNPROCESSABLE_ENTITY,
                     "O PDF não possui camada de texto legível (pode ser um arquivo escaneado como imagem). Envie uma versão com OCR ou texto pesquisável.",
                 )
-            extracted = extract_verified_passages_deterministic(pages, doc.get("title") or "Documento")
-            if not extracted:
-                raise HTTPException(
-                    status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    "Não foi possível localizar trechos literais verificáveis neste PDF. Confira se o arquivo possui parágrafos de texto legível.",
+
+            saved_ai = False
+            if ctx.client is not None and getattr(ctx.client, "available", True):
+                ai_res = dissect_pages_with_llm(
+                    pages,
+                    doc.get("title") or "Documento",
+                    doc.get("year"),
+                    project.get("title") or "Projeto",
+                    ctx.client,
                 )
-            ctx.repo.add_claims(document_id, extracted, "deterministic_dissector_v1", "dissect_v1")
-            ctx.repo.update_document(document_id, status="extracted")
-            ctx.repo.log_ai_usage(project_id, "dissect_pdf", document_id, "deterministic_dissector_v1", "dissect_v1")
+                if ai_res["claims"]:
+                    if force:
+                        to_clear = sorted(
+                            {
+                                c["prompt_version"]
+                                for c in existing_claims
+                                if c.get("prompt_version") and c.get("prompt_version") not in (KEYWORDS_VERSION, "concept_def_v1")
+                            }
+                        )
+                        if to_clear:
+                            ctx.repo.delete_document_claims(document_id, prompt_versions=to_clear)
+                    else:
+                        ctx.repo.delete_document_claims(document_id, prompt_versions=["dissect_v1"])
+                    ctx.repo.add_claims(document_id, ai_res["claims"], ai_res["model"], ai_res["prompt_version"])
+                    try:
+                        store_llm_concepts(ctx.repo, doc, pages[:20], ctx.client)
+                    except Exception:
+                        pass
+                    if ai_res.get("summary"):
+                        ctx.repo.update_document(document_id, status="extracted", summary=ai_res["summary"])
+                    else:
+                        ctx.repo.update_document(document_id, status="extracted")
+                    ctx.repo.log_ai_usage(project_id, "dissect_pdf_ai", document_id, ai_res["model"], ai_res["prompt_version"])
+                    saved_ai = True
+
+            if not saved_ai and (force or not existing_claims):
+                extracted = extract_verified_passages_deterministic(pages, doc.get("title") or "Documento")
+                if not extracted:
+                    raise HTTPException(
+                        status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        "Não foi possível localizar trechos literais verificáveis neste PDF. Confira se o arquivo possui parágrafos de texto legível.",
+                    )
+                if force:
+                    ctx.repo.delete_document_claims(document_id, prompt_versions=["dissect_v1"])
+                ctx.repo.add_claims(document_id, extracted, "deterministic_dissector_v1", "dissect_v1")
+                ctx.repo.update_document(document_id, status="extracted")
+                ctx.repo.log_ai_usage(project_id, "dissect_pdf", document_id, "deterministic_dissector_v1", "dissect_v1")
         docs = ctx.repo.list_documents(project_id)
         docs_by_id = {d["id"]: d for d in docs}
         raw_claims = _build_raw_claims(project_id, docs_by_id)
@@ -182,3 +237,54 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:
             "updated_section": updated_sec,
             "project_authorship": compute_project_authorship(all_sections, verified_quotes=verified_quotes, events_by_section=ev),
         }
+
+    # ── Mapa de capítulos e Revisão Tabular ───────────────────────────
+
+    @app.get("/projects/{project_id}/documents/{document_id}/book-map")
+    def get_document_book_map(
+        project_id: str,
+        document_id: str,
+        user: dict = Depends(_current_user),
+    ):
+        ctx.accessible_project(user, project_id)
+        doc = ctx.repo.get_document(document_id)
+        if not doc or doc["project_id"] != project_id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento não encontrado.")
+        pages = ctx.repo.get_pages(document_id)
+        if not pages:
+            return {"title": doc.get("title") or "", "total_pages": 0, "has_chapters": False, "parts": []}
+        return extract_book_map(pages, doc.get("title") or "")
+
+    @app.post("/projects/{project_id}/tabular-review")
+    def post_tabular_review(
+        project_id: str,
+        body: TabularReviewIn,
+        user: dict = Depends(_current_user),
+    ):
+        ctx.accessible_project(user, project_id)
+        docs = ctx.repo.list_documents(project_id)
+        if body.document_ids:
+            wanted = set(body.document_ids)
+            docs = [d for d in docs if d["id"] in wanted]
+        all_claims = ctx.repo.list_project_claims(project_id)
+        claims_by_doc: dict[str, list[dict]] = {}
+        for c in all_claims:
+            claims_by_doc.setdefault(c["document_id"], []).append(c)
+        enriched_docs = []
+        for d in docs:
+            pages = ctx.repo.get_pages(d["id"])
+            enriched_docs.append({
+                **d,
+                "pages": pages,
+                "claims": claims_by_doc.get(d["id"], []),
+            })
+        result = run_tabular_review(enriched_docs, questions=body.questions, client=ctx.client)
+        if result["summary"]["mode"] == "llm_verified":
+            ctx.repo.log_ai_usage(
+                project_id,
+                "tabular_review",
+                None,
+                result["summary"].get("model"),
+                "tabular_review_v1",
+            )
+        return result

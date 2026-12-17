@@ -588,6 +588,18 @@ export type AdvisorReport = {
       actions_summary: Record<string, number>;
       logs: { action: string; model?: string; prompt_version?: string; created_at: string }[];
     };
+    ai_declaration_text?: string;
+    grounding_check?: {
+      is_valid: boolean;
+      checked_fields: number;
+      violations: { field: string; expected: unknown; found: unknown; message: string }[];
+    };
+    integrity_seal?: {
+      algorithm: string;
+      sha256: string;
+      short_code: string;
+      sealed_at: string;
+    };
   };
   created_at: string;
 };
@@ -643,6 +655,10 @@ export type EnrichedClaim = {
   citation_ref: string;
   statement: string;
   quote: string;
+  certainty?: string | null;
+  scope?: { population?: string | null; method?: string | null; context?: string | null } | null;
+  model?: string | null;
+  prompt_version?: string | null;
   concepts: { id: string; label: string }[];
   role_code: "definicao_conceitual" | "evidencia_empirica" | "metodo_recorte" | "limite_contraponto";
   role_label: string;
@@ -658,6 +674,10 @@ export type DocumentGuide = {
   doi?: string | null;
   has_pdf?: boolean;
   parse_quality?: number | null;
+  analysis_mode?: "ai" | "mechanical" | "pending";
+  ai_model?: string | null;
+  summary_overview?: string | null;
+  key_axes?: string[];
   status: string;
   claims_count: number;
   core_thesis: string;
@@ -1943,4 +1963,145 @@ export async function callMcpRpc<T = Record<string, unknown>>(
       params: params ?? {},
     },
   });
+}
+
+// ── Cross-Repo Upgrades (BookMap, Matriz Tabular, Advogado do Diabo, AI Health) ──
+
+export type BookMapPart = {
+  index: number;
+  label: string;
+  title: string;
+  start_page: number;
+  end_page: number;
+  page_count: number;
+  printed_start_page?: number | null;
+  excerpt_preview?: string;
+};
+
+export type BookMap = {
+  title: string;
+  total_pages: number;
+  has_chapters: boolean;
+  parts: BookMapPart[];
+};
+
+export type TabularReviewCell = {
+  question: string;
+  answer: string;
+  status: "verified" | "unverified" | "not_found";
+  verified: boolean;
+  page: number | null;
+  quote: string;
+  method?: string | null;
+  reason?: string | null;
+};
+
+export type TabularReviewRow = {
+  document_id: string;
+  title: string;
+  authors: string[];
+  year: number | null;
+  has_pdf: boolean;
+  cells: TabularReviewCell[];
+};
+
+export type TabularReviewResult = {
+  questions: string[];
+  rows: TabularReviewRow[];
+  summary: {
+    documents_evaluated: number;
+    total_cells: number;
+    verified_count: number;
+    unverified_count: number;
+    not_found_count: number;
+    mode: string;
+    model: string;
+  };
+  csv: string;
+};
+
+export type DevilsAdvocateAttack = {
+  id: string;
+  document_id: string;
+  document_title: string;
+  authors: string[];
+  year: number | null;
+  page: number;
+  quote: string;
+  statement: string;
+  attack_angle: string;
+  distinguishing_prompt: string;
+};
+
+export type NumericContradiction = {
+  kind: string;
+  thesis_value: string;
+  source_value: string;
+  source_excerpt: string;
+  document_id: string;
+  document_title: string;
+  page: number;
+};
+
+export type DevilsAdvocateResult = {
+  thesis: string;
+  mode: string;
+  attacks: DevilsAdvocateAttack[];
+  numeric_contradictions: NumericContradiction[];
+  examiner_challenge: string;
+};
+
+export type AiHealthStatus = {
+  configured: boolean;
+  available: boolean;
+  circuit_open: boolean;
+  primary_model: string | null;
+  fast_model: string | null;
+  fallback_model: string | null;
+  last_model_used: string | null;
+  last_fallback_triggered: boolean;
+  status_code: "ready" | "not_configured" | "circuit_open" | "quota_exceeded" | "invalid_key" | "network_error";
+  message: string;
+  latency_ms: number | null;
+  local_ollama: {
+    available: boolean;
+    endpoint: string;
+    models: string[];
+    ram_available_gb: number | null;
+    safe_window: number;
+    fits_minimum: boolean;
+    note: string;
+  };
+};
+
+export async function getDocumentBookMap(projectId: string, documentId: string): Promise<BookMap> {
+  return api<BookMap>(`/projects/${projectId}/documents/${documentId}/book-map`);
+}
+
+export async function runTabularReview(
+  projectId: string,
+  payload: { questions?: string[]; document_ids?: string[] }
+): Promise<TabularReviewResult> {
+  return api<TabularReviewResult>(`/projects/${projectId}/tabular-review`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function runDevilsAdvocate(
+  projectId: string,
+  payload: { thesis: string; limit?: number }
+): Promise<DevilsAdvocateResult> {
+  return api<DevilsAdvocateResult>(`/projects/${projectId}/devils-advocate`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function getAiHealth(): Promise<AiHealthStatus> {
+  return api<AiHealthStatus>("/system/ai-health");
+}
+
+export async function probeAiHealth(): Promise<AiHealthStatus> {
+  return api<AiHealthStatus>("/system/ai-health/probe", { method: "POST" });
 }

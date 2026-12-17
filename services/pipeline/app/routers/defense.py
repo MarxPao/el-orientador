@@ -15,7 +15,8 @@ from ..banca import (
     generate_opening_question,
     synthesize_final_report,
 )
-from ..main_models import BancaSessionCreateIn, BancaTurnIn
+from ..devils_advocate import challenge_thesis
+from ..main_models import BancaSessionCreateIn, BancaTurnIn, DevilsAdvocateIn
 from ._ctx import AppCtx
 
 
@@ -214,3 +215,35 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:
             )
 
         return {"session": updated}
+
+    @app.post("/projects/{project_id}/devils-advocate")
+    def post_devils_advocate(
+        project_id: str,
+        body: DevilsAdvocateIn,
+        request: Request,
+        cred: HTTPAuthorizationCredentials | None = Depends(ctx.bearer),
+    ):
+        user = ctx.current_user(request, cred)
+        ctx.accessible_project(user, project_id)
+
+        docs = ctx.repo.list_documents(project_id)
+        enriched_docs = [{**d, "pages": ctx.repo.get_pages(d["id"])} for d in docs]
+        claims = ctx.repo.list_project_claims(project_id)
+
+        result = challenge_thesis(
+            thesis=body.thesis,
+            claims=claims,
+            documents=enriched_docs,
+            client=ctx.client,
+            limit=body.limit,
+        )
+        if result["mode"] == "llm_grounded" and ctx.client:
+            used_model = getattr(ctx.client, "last_model_used", None) or getattr(ctx.client, "model", None)
+            ctx.repo.log_ai_usage(
+                project_id,
+                "devils_advocate",
+                None,
+                used_model,
+                "devils_advocate_v1",
+            )
+        return result

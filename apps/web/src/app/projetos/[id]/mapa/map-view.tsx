@@ -230,14 +230,36 @@ export default function MapView({ id }: { id: string }) {
   );
 
   const { nodes, edges } = useMemo(() => {
-    const list = data?.nodes ?? [];
-    const radius = Math.min(2200, Math.max(165, Math.round(Math.sqrt(list.length) * 145)));
+    const list = [...(data?.nodes ?? [])].sort((a, b) => b.n_claims - a.n_claims);
     const posMap = new Map<string, { x: number; y: number }>();
     const activeLink = visibleLinks.find((l) => l.id === selectedId) ?? null;
 
-    const conceptNodes: Node[] = list.map((n, i) => {
-      const angle = (2 * Math.PI * i) / Math.max(list.length, 1);
-      const pos = { x: radius * Math.cos(angle), y: radius * Math.sin(angle) };
+    const placed = new Map<string, { x: number; y: number }>();
+    if (list.length <= 8) {
+      const radius = Math.max(150, list.length * 30);
+      list.forEach((n, i) => {
+        const angle = (2 * Math.PI * i) / Math.max(list.length, 1);
+        placed.set(n.id, { x: radius * Math.cos(angle), y: radius * Math.sin(angle) });
+      });
+    } else {
+      let cursor = 0;
+      let ringIdx = 0;
+      while (cursor < list.length) {
+        const capacity = (ringIdx + 1) * 6;
+        const slice = list.slice(cursor, cursor + capacity);
+        const radius = 185 + ringIdx * 210;
+        const phaseOffset = ringIdx % 2 === 1 ? Math.PI / Math.max(slice.length, 1) : 0;
+        slice.forEach((n, i) => {
+          const angle = phaseOffset + (2 * Math.PI * i) / Math.max(slice.length, 1);
+          placed.set(n.id, { x: radius * Math.cos(angle), y: radius * Math.sin(angle) });
+        });
+        cursor += capacity;
+        ringIdx += 1;
+      }
+    }
+
+    const conceptNodes: Node[] = list.map((n) => {
+      const pos = placed.get(n.id) ?? { x: 0, y: 0 };
       posMap.set(n.id, pos);
       const isHighlighted =
         activeLink !== null && (activeLink.source === n.id || activeLink.target === n.id);
@@ -483,13 +505,14 @@ export default function MapView({ id }: { id: string }) {
               <div className="lg:col-span-7 space-y-6">
                 <section
                   aria-label="Grafo de conceitos"
-                  className="sheet-elevated hidden h-[500px] overflow-hidden rounded-[16px] md:block"
+                  className="sheet-elevated hidden h-[560px] overflow-hidden rounded-[16px] md:block"
                 >
                   <ReactFlow
                     nodes={nodes}
                     edges={edges}
                     fitView
-                    minZoom={0.08}
+                    fitViewOptions={{ padding: 0.14, minZoom: 0.55, maxZoom: 1.05 }}
+                    minZoom={0.2}
                     nodesConnectable={false}
                     onEdgeClick={(_, edge) => {
                       if (!edge.id.startsWith("edge-gap-")) {

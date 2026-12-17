@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { submitBetaFeedback } from "@/lib/api";
 import { AlertBanner, CheckIcon, CloseIcon } from "./ui";
 
 export function BetaFeedbackDialog({ projectId }: { projectId?: string }) {
   const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const [overallRating, setOverallRating] = useState(5);
   const [socraticHelpful, setSocraticHelpful] = useState(5);
   const [evidenceTrust, setEvidenceTrust] = useState(5);
@@ -16,6 +18,10 @@ export function BetaFeedbackDialog({ projectId }: { projectId?: string }) {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,7 +73,7 @@ export function BetaFeedbackDialog({ projectId }: { projectId?: string }) {
         <span>Feedback do Beta</span>
       </button>
 
-      {open && (
+      {open && mounted && createPortal(
         <div
           role="dialog"
           aria-modal="true"
@@ -303,7 +309,8 @@ export function BetaFeedbackDialog({ projectId }: { projectId?: string }) {
               </form>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

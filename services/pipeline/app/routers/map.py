@@ -7,6 +7,7 @@ from __future__ import annotations
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
 
+from ..concept_quality import KEYWORDS_VERSION, is_tree_concept
 from ..gaps import detect_gaps
 from ..pipeline.relate import suggest_edges
 from ..repo import EdgeExists
@@ -37,7 +38,8 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:
             }
             for e in ctx.repo.list_edges(project_id)
         ]
-        return {"nodes": ctx.repo.list_concepts(project_id), "edges": edges, "gaps": ctx.repo.list_gaps(project_id)}
+        nodes = [c for c in ctx.repo.list_concepts(project_id) if is_tree_concept(c)]
+        return {"nodes": nodes, "edges": edges, "gaps": ctx.repo.list_gaps(project_id)}
 
     @app.post("/projects/{project_id}/map/suggest")
     def suggest_links(project_id: str, user: dict = Depends(_current_user)):
@@ -47,7 +49,10 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "O modelo de IA não está configurado (LLM_API_KEY).")
         if not ctx.client.available:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, LLM_DOWN_MSG)
-        claims = ctx.repo.list_project_claims(project_id)
+        all_claims = ctx.repo.list_project_claims(project_id)
+        claims = [c for c in all_claims if c.get("prompt_version") not in ("dissect_v1", KEYWORDS_VERSION)]
+        if not claims:
+            claims = all_claims
         existing = {frozenset((e["source_concept"], e["target_concept"])) for e in ctx.repo.list_edges(project_id)}
         pages = {did: ctx.repo.get_pages(did) for did in {c["document_id"] for c in claims}}
         suggestions = suggest_edges(claims, ctx.client, existing, pages)

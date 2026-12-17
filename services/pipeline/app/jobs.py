@@ -49,9 +49,9 @@ STAGE_EXTRACT = "extract"
 STAGE_SUMMARIZE = "summarize"
 
 EMBED_BATCH = 50
-SUMMARY_PAGES_PER_BLOCK = 12
-SUMMARY_MAX_BLOCKS = 60  # a 700-page book still costs at most 61 calls: longer books get bigger blocks
-SUMMARY_BLOCK_CHARS = 14000
+SUMMARY_PAGES_PER_BLOCK = 30
+SUMMARY_MAX_BLOCKS = 60  # long books stay within a handful of blocks on the fast quota-saver model
+SUMMARY_BLOCK_CHARS = 28000
 SUMMARY_VERSION = "summary_v1"
 SUMMARIZE_ENABLED = os.environ.get("SUMMARIZE_DOCS", "1") != "0"  # AI summaries cost ~1 call per 12 pages
 SUMMARY_SYSTEM = (
@@ -322,27 +322,48 @@ def stage_summarize(
         repo.update_document(document_id, stage=None)
         return None
     blocks = _summary_blocks(repo.get_pages(document_id))
+    fast_model = getattr(client, "fast_model", None)
     sections: list[dict] = []
-    try:
-        for i, (p0, p1, text) in enumerate(blocks, start=1):
-            out = call_json(client, SUMMARY_SYSTEM, f"Trecho (páginas {p0} a {p1}):\n\n{text[:SUMMARY_BLOCK_CHARS]}",
-                            text_schema("summary"), "summarize", temperature=0.1)
+    for _i, (p0, p1, text) in enumerate(blocks, start=1):
+        try:
+            out = call_json(
+                client,
+                SUMMARY_SYSTEM,
+                f"Trecho (páginas {p0} a {p1}):\n\n{text[:SUMMARY_BLOCK_CHARS]}",
+                text_schema("summary"),
+                "summarize",
+                temperature=0.1,
+                model_override=fast_model,
+                thinking_level="low",
+            )
             sections.append({"page_start": p0, "page_end": p1, "summary": out["summary"].strip()})
-            if heartbeat:
-                heartbeat()
-        if not sections:
-            raise ValueError("nothing to summarize")
+        except Exception as exc:
+            log.warning("summary block %d-%d skipped for %s: %s", p0, p1, document_id, type(exc).__name__)
+        if heartbeat:
+            heartbeat()
+    if not sections:
+        log.warning("summary skipped for %s: no blocks summarized", document_id)
+        repo.update_document(document_id, stage=None)
+        return None
+    try:
         if len(sections) == 1:
             overview = sections[0]["summary"]
         else:
             joined = "\n\n".join(f"[p. {x['page_start']}-{x['page_end']}] {x['summary']}" for x in sections)
-            overview = call_json(client, SUMMARY_OVERVIEW_SYSTEM, joined[:60000], text_schema("summary"),
-                                 "summarize_overview", temperature=0.1)["summary"].strip()
-    except Exception as exc:  # not fatal: the document is already searchable and extracted
-        log.warning("summary skipped for %s: %s", document_id, type(exc).__name__)
-        repo.update_document(document_id, stage=None)
-        return None
-    model = getattr(client, "model", None)
+            overview = call_json(
+                client,
+                SUMMARY_OVERVIEW_SYSTEM,
+                joined[:60000],
+                text_schema("summary"),
+                "summarize_overview",
+                temperature=0.1,
+                model_override=fast_model,
+                thinking_level="low",
+            )["summary"].strip()
+    except Exception as exc:  # not fatal: keep section summaries as overview fallback
+        log.warning("summary overview skipped for %s: %s", document_id, type(exc).__name__)
+        overview = " ".join(s["summary"] for s in sections[:3]).strip()
+    model = getattr(client, "last_model_used", None) or getattr(client, "model", None)
     repo.log_ai_usage(doc["project_id"], "summarize", document_id, model, SUMMARY_VERSION)
     repo.update_document(
         document_id,
@@ -366,7 +387,10 @@ def stage_extract(
     # Concepts the author lists or defines need no LLM. Claims saved only for them do not count below.
     if pages:
         store_deterministic_concepts(repo, document_id, pages, doc["title"])
-    if any(not is_concept_claim(c) for c in repo.list_claims(document_id)):  # a previous attempt saved them
+    if any(
+        not is_concept_claim(c) and c.get("prompt_version") != "dissect_v1"
+        for c in repo.list_claims(document_id)
+    ):  # a previous AI attempt saved them
         nxt = STAGE_SUMMARIZE if llm_factory() is not None else None
         repo.update_document(document_id, status="extracted", stage=nxt)
         return nxt
@@ -390,6 +414,8 @@ def stage_extract(
     # only verified claims are persisted; rejected ones are discarded (counts only)
     repo.add_claims(document_id, [c.model_dump(mode="json") for c in result["accepted"]], model,
                     result["prompt_version"])
+    if result["accepted"]:
+        repo.delete_document_claims(document_id, prompt_versions=["dissect_v1"])
     try:  # concepts the text defines: a failure here must not fail the claim extraction
         store_llm_concepts(repo, doc, pages, client)
     except Exception as exc:

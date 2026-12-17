@@ -8,6 +8,7 @@ Methods:
 """
 from __future__ import annotations
 
+import re
 import unicodedata
 from dataclasses import dataclass
 
@@ -69,19 +70,56 @@ class VerifyResult:
     end: int | None = None
 
 
-def _search(quote: str, pages: list[str], loose: bool) -> VerifyResult | None:
+def _whole_word_find(norm: str, q: str, check_end: bool = False) -> int:
+    """Find `q` in `norm` requiring a word boundary at start (and optionally end)."""
+    if not q:
+        return -1
+    antes = r"(?<!\w)" if q[0].isalnum() else ""
+    depois = r"(?!\w)" if (check_end and q[-1].isalnum()) else ""
+    m = re.search(antes + re.escape(q) + depois, norm)
+    return m.start() if m else -1
+
+
+def _has_word_boundaries(page_text: str, start: int, end: int, quote: str, check_end: bool = False) -> bool:
+    """Guard loose matches against substring hits inside larger words (e.g. 'legal' inside 'ilegal')."""
+    stripped = (quote or "").strip()
+    if stripped and stripped[0].isalnum() and start > 0 and page_text[start - 1].isalnum():
+        return False
+    if check_end and stripped and stripped[-1].isalnum() and end < len(page_text) and page_text[end].isalnum():
+        return False
+    return True
+
+
+def _search(quote: str, pages: list[str], loose: bool, whole_word: bool = False) -> VerifyResult | None:
     q, _ = normalize_with_map(quote, loose=loose)
     if len(q) < (MIN_QUOTE_CHARS if not loose else MIN_QUOTE_CHARS - 4):
         return None
     for page_no, page_text in enumerate(pages, start=1):
         norm, idx = normalize_with_map(page_text, loose=loose)
-        pos = norm.find(q)
-        if pos != -1:
-            return VerifyResult(True, "loose" if loose else "exact", page_no, idx[pos], idx[pos + len(q) - 1] + 1)
+        if not loose:
+            pos = _whole_word_find(norm, q, check_end=whole_word)
+            if pos != -1:
+                return VerifyResult(True, "exact", page_no, idx[pos], idx[pos + len(q) - 1] + 1)
+        else:
+            pos = 0
+            while True:
+                hit = norm.find(q, pos)
+                if hit == -1:
+                    break
+                start_orig = idx[hit]
+                end_orig = idx[hit + len(q) - 1] + 1
+                if _has_word_boundaries(page_text, start_orig, end_orig, quote, check_end=whole_word):
+                    return VerifyResult(True, "loose", page_no, start_orig, end_orig)
+                pos = hit + 1
     return None
 
 
-def verify_quote(quote: str, pages: list[str], expected_page: int | None = None) -> VerifyResult:
+def verify_quote(
+    quote: str,
+    pages: list[str],
+    expected_page: int | None = None,
+    whole_word: bool = False,
+) -> VerifyResult:
     """Check `quote` against `pages` (list of page texts, page 1 first).
 
     If `expected_page` is given it is tried first, but a match on another page is still
@@ -94,11 +132,11 @@ def verify_quote(quote: str, pages: list[str], expected_page: int | None = None)
     if expected_page and 1 <= expected_page <= len(pages):
         # try the expected page first; page numbers in the result stay absolute
         for loose in (False, True):
-            r = _search(quote, [pages[expected_page - 1]], loose)
+            r = _search(quote, [pages[expected_page - 1]], loose, whole_word=whole_word)
             if r:
                 return VerifyResult(True, r.method, expected_page, r.start, r.end)
     for loose in (False, True):
-        r = _search(quote, ordered, loose)
+        r = _search(quote, ordered, loose, whole_word=whole_word)
         if r:
             return r
     return VerifyResult(False, "none")

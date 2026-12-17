@@ -17,12 +17,13 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import Link from "next/link";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { ProgressNode, ScheduleData, Section } from "@/lib/api";
 import { ArrowRightIcon, CheckIcon, GapIcon, LockIcon, SkipIcon } from "@/components/ui";
 import { computePertCpm, computeSugiyamaPositions } from "./dag-analysis";
 
 type NodeStatus = ProgressNode["status"];
+type PertOrientation = "horizontal" | "vertical";
 
 type PertFlowData = {
   projectId: string;
@@ -36,6 +37,7 @@ type PertFlowData = {
   isRelated: boolean;
   hasSelection: boolean;
   linkedSectionId: string | null;
+  orientation: PertOrientation;
 };
 
 function PertStatusIcon({ status }: { status: NodeStatus }) {
@@ -59,6 +61,7 @@ function PertFlowNode({ data }: NodeProps<Node<PertFlowData>>) {
     isRelated,
     hasSelection,
     linkedSectionId,
+    orientation,
   } = data;
 
   const surfaceCls =
@@ -73,6 +76,8 @@ function PertFlowNode({ data }: NodeProps<Node<PertFlowData>>) {
       : "border-dashed border-locked/50 bg-paper text-locked";
 
   const dimmed = hasSelection && !isSelected && !isRelated;
+  const targetPos = orientation === "vertical" ? Position.Top : Position.Left;
+  const sourcePos = orientation === "vertical" ? Position.Bottom : Position.Right;
 
   return (
     <div
@@ -84,7 +89,7 @@ function PertFlowNode({ data }: NodeProps<Node<PertFlowData>>) {
           : ""
       } ${dimmed ? "opacity-45" : "opacity-100"}`}
     >
-      <Handle type="target" position={Position.Left} className="!h-2 !w-2 !border-0 !bg-locked/60" />
+      <Handle type="target" position={targetPos} className="!h-2 !w-2 !border-0 !bg-locked/60" />
 
       <div className="flex items-start gap-2">
         <span className="mt-0.5">
@@ -112,7 +117,7 @@ function PertFlowNode({ data }: NodeProps<Node<PertFlowData>>) {
         ) : null}
       </div>
 
-      <Handle type="source" position={Position.Right} className="!h-2 !w-2 !border-0 !bg-locked/60" />
+      <Handle type="source" position={sourcePos} className="!h-2 !w-2 !border-0 !bg-locked/60" />
     </div>
   );
 }
@@ -136,8 +141,9 @@ function PertInner({
   onSelectNode: (key: string) => void;
   matchSectionsForNode: (node: ProgressNode, sections: Section[]) => Section[];
 }) {
-  const { fitView } = useReactFlow();
+  const { fitView, setCenter } = useReactFlow();
   const [highlightCritical, setHighlightCritical] = useState(true);
+  const [orientation, setOrientation] = useState<PertOrientation>("horizontal");
 
   const analysis = useMemo(
     () => computePertCpm(nodes, schedule?.items),
@@ -145,8 +151,11 @@ function PertInner({
   );
 
   const positions = useMemo(
-    () => computeSugiyamaPositions(nodes, analysis.rankOf, 285, 126),
-    [nodes, analysis.rankOf]
+    () =>
+      orientation === "vertical"
+        ? computeSugiyamaPositions(nodes, analysis.rankOf, 264, 134, "vertical")
+        : computeSugiyamaPositions(nodes, analysis.rankOf, 276, 122, "horizontal"),
+    [nodes, analysis.rankOf, orientation]
   );
 
   const causalSet = useMemo(() => {
@@ -178,6 +187,7 @@ function PertInner({
           isRelated: selectedKey !== null && causalSet.has(n.key),
           hasSelection: selectedKey !== null,
           linkedSectionId: linked,
+          orientation,
         },
       };
     });
@@ -230,14 +240,52 @@ function PertInner({
     highlightCritical,
     selectedKey,
     causalSet,
+    orientation,
   ]);
+
+  const focusReadableView = useCallback(
+    (duration = 180) => {
+      if (nodes.length === 0) return;
+      const coords = Array.from(positions.values());
+      const minX = Math.min(...coords.map((c) => c.x));
+      const maxX = Math.max(...coords.map((c) => c.x));
+      const minY = Math.min(...coords.map((c) => c.y));
+      const maxY = Math.max(...coords.map((c) => c.y));
+
+      if (maxX - minX + 240 <= 900 && maxY - minY + 110 <= 640) {
+        void fitView({ padding: 0.14, maxZoom: 1.0, duration });
+        return;
+      }
+
+      const focusKey =
+        (selectedKey && positions.has(selectedKey) ? selectedKey : null) ??
+        nodes.find((n) => n.status === "available")?.key ??
+        nodes[0].key;
+      const focusPos = positions.get(focusKey) ?? { x: minX, y: minY };
+
+      if (orientation === "vertical") {
+        void setCenter(focusPos.x + 118, focusPos.y + 150, {
+          zoom: 0.9,
+          duration,
+        });
+      } else {
+        void setCenter(focusPos.x + 250, focusPos.y + 44, {
+          zoom: 0.88,
+          duration,
+        });
+      }
+    },
+    [nodes, positions, selectedKey, orientation, fitView, setCenter]
+  );
 
   useEffect(() => {
     const t = setTimeout(() => {
-      void fitView({ padding: 0.16, duration: 180 });
-    }, 60);
+      focusReadableView(0);
+    }, 50);
     return () => clearTimeout(t);
-  }, [fitView, nodes.length]);
+    // Focus on mount, node count change, or orientation switch
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodes.length, orientation]);
 
   return (
     <div className="space-y-0">
@@ -256,6 +304,32 @@ function PertInner({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Orientação do grafo"
+            className="inline-flex rounded-[7px] border border-[var(--border)] bg-paper p-[2px]"
+          >
+            {(
+              [
+                { key: "horizontal", label: "Horizontal" },
+                { key: "vertical", label: "Vertical" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={() => setOrientation(opt.key)}
+                className={`rounded-[5px] px-2.5 py-1 text-[12px] font-medium cursor-pointer transition-colors ${
+                  orientation === opt.key
+                    ? "bg-surface text-ink shadow-xs"
+                    : "text-locked hover:text-ink"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
           <label className="inline-flex items-center gap-1.5 text-ink cursor-pointer">
             <input
               type="checkbox"
@@ -265,18 +339,27 @@ function PertInner({
             />
             <span>Destacar caminho crítico</span>
           </label>
+
           <button
             type="button"
-            onClick={() => void fitView({ padding: 0.16, duration: 200 })}
+            onClick={() => focusReadableView(220)}
+            className="rounded-[7px] border border-[var(--border)] bg-surface px-2.5 py-1 font-medium text-ink hover:border-purple cursor-pointer"
+          >
+            Focar etapa
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void fitView({ padding: 0.14, duration: 220 })}
             className="rounded-[7px] border border-[var(--border)] bg-surface px-2.5 py-1 font-medium text-purple hover:border-purple cursor-pointer"
           >
-            Enquadrar tudo
+            Ver tudo
           </button>
         </div>
       </div>
 
       <div
-        className="h-[520px] w-full bg-paper/35"
+        className="h-[560px] min-h-[520px] w-full bg-paper/35"
         role="region"
         aria-label="Grafo PERT/CPM em camadas topológicas"
       >
@@ -284,10 +367,8 @@ function PertInner({
           nodes={flowNodes}
           edges={flowEdges}
           nodeTypes={NODE_TYPES}
-          fitView
-          fitViewOptions={{ padding: 0.16 }}
           minZoom={0.12}
-          maxZoom={1.5}
+          maxZoom={1.6}
           nodesConnectable={false}
           onNodeClick={(_, node) => onSelectNode(node.id)}
           proOptions={{ hideAttribution: true }}

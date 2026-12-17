@@ -13,6 +13,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 from .. import embeddings
 from .. import errors as error_log
+from ..orchestrator import get_orchestration_telemetry
 from ..repo import EmailTaken
 from ..security import (
     TOKEN_TTL_SECONDS,
@@ -68,9 +69,12 @@ def register_routes(app: FastAPI, ctx: AppCtx) -> None:  # noqa: C901
             "llm_configured": client is not None,
             "llm_available": ai,
             "llm_model": getattr(client, "model", None) if client is not None else None,
+            "fallback_model": getattr(client, "fallback_model", None) if client is not None else None,
+            "fast_model": getattr(client, "fast_model", None) if client is not None else None,
             "llm_provider": os.environ.get("LLM_PROVIDER", "gemini").strip().lower()
             if client is not None
             else None,
+            "orchestrator": get_orchestration_telemetry(),
             "features": {
                 "gate_dialogue": "ai" if ai else "structured",
                 "map_suggest": "ai" if ai else "unavailable",

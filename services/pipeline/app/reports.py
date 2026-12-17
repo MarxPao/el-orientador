@@ -12,6 +12,11 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .authorship import compute_project_authorship, compute_section_authorship
+from .report_integrity import (
+    compute_integrity_seal,
+    generate_ai_transparency_statement,
+    validate_report_grounding,
+)
 
 
 def _events(repo, project_id: str) -> dict:
@@ -72,7 +77,14 @@ def generate_advisor_report_payload(repo: Repo, project_id: str, project: dict[s
     # AI Usage Audit
     ai_logs = repo.list_ai_usage(project_id)
 
-    return {
+    events_map = _events(repo, project_id)
+    project_prism = dict(compute_project_authorship(sections, events_by_section=events_map))
+    if (project_prism.get("total_words") or 0) == 0:
+        project_prism["human_pct"] = None
+        project_prism["status"] = "unavailable"
+        project_prism["status_label"] = "Indisponível (nenhuma palavra escrita no editor)"
+
+    payload: dict[str, Any] = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "project": {
             "id": project_id,
@@ -131,14 +143,14 @@ def generate_advisor_report_payload(repo: Repo, project_id: str, project: dict[s
         "manuscript": {
             "sections_count": len(sections),
             "sections_with_evidence_count": len(sections_with_evidence),
-            "authorship_prism": compute_project_authorship(sections, events_by_section=_events(repo, project_id)),
+            "authorship_prism": project_prism,
             "sections": [
                 {
                     "id": s["id"],
                     "title": s["title"],
                     "position": s["position"],
                     "concepts_linked_count": len(s.get("concept_ids", [])),
-                    "authorship": compute_section_authorship(s, events=_events(repo, project_id).get(s["id"], [])),
+                    "authorship": compute_section_authorship(s, events=events_map.get(s["id"], [])),
                 }
                 for s in sections
             ],
@@ -155,3 +167,7 @@ def generate_advisor_report_payload(repo: Repo, project_id: str, project: dict[s
             "logs": ai_logs[-20:],  # Recent audit logs
         },
     }
+    payload["ai_declaration_text"] = generate_ai_transparency_statement(repo, project_id, project)
+    payload["grounding_check"] = validate_report_grounding(payload, repo, project_id)
+    payload["integrity_seal"] = compute_integrity_seal(payload)
+    return payload

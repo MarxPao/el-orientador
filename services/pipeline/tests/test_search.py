@@ -317,6 +317,7 @@ def test_reindex_is_owner_only(env, tmp_path):
 def test_summary_by_blocks_is_labelled_and_idempotent(env, tmp_path, monkeypatch):
     c, repo, h, pid, storage, holder, app = env
     monkeypatch.setattr(jobs, "SUMMARIZE_ENABLED", True)
+    monkeypatch.setattr(jobs, "SUMMARY_PAGES_PER_BLOCK", 12)
     pages = [f"Conteúdo da página {i} sobre a evasão escolar e suas causas sociais, com texto suficiente." for i in range(1, 31)]
     did = upload(c, h, pid, tmp_path, pages=pages)
     s = repo.get_document(did)["summary"]

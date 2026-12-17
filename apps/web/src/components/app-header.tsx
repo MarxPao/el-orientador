@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import React, { useCallback, useState } from "react";
 import { clearToken } from "@/lib/api";
 import { Logo } from "./logo";
+import { AiHealthDialog } from "./ai-health-dialog";
 import { BetaFeedbackDialog } from "./beta-feedback-dialog";
 import { CloseIcon } from "./ui";
 
@@ -125,7 +126,8 @@ export function AppHeader({ projectId, projectTitle, onLeave }: AppHeaderProps) 
               </div>
             )}
 
-            <div className="hidden lg:flex items-center">
+            <div className="hidden lg:flex items-center gap-1.5">
+              <AiHealthDialog />
               <BetaFeedbackDialog projectId={projectId} />
             </div>
             <button
@@ -222,7 +224,8 @@ export function AppHeader({ projectId, projectTitle, onLeave }: AppHeaderProps) 
                 <div className="my-1.5 h-px bg-borda" />
               </>
             )}
-            <div className="py-1.5">
+            <div className="py-1.5 flex flex-wrap gap-2">
+              <AiHealthDialog />
               <BetaFeedbackDialog projectId={projectId} />
             </div>
             <button

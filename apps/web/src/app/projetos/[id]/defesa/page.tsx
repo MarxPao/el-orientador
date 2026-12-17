@@ -7,6 +7,7 @@ import {
   BancaContextSummary,
   BancaSession,
   BancaTurn,
+  DevilsAdvocateResult,
   JudgmentFinding,
   JudgmentMet,
   Project,
@@ -16,6 +17,7 @@ import {
   getBancaSession,
   getToken,
   listBancaSessions,
+  runDevilsAdvocate,
   submitBancaTurn,
 } from "@/lib/api";
 import { AppHeader } from "@/components/app-header";
@@ -122,6 +124,29 @@ function DefesaInner() {
   const [concluding, setConcluding] = useState(false);
   const [answerInput, setAnswerInput] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  const [devilsThesis, setDevilsThesis] = useState("");
+  const [devilsLoading, setDevilsLoading] = useState(false);
+  const [devilsResult, setDevilsResult] = useState<DevilsAdvocateResult | null>(null);
+
+  async function handleRunDevilsAdvocate(e: React.FormEvent) {
+    e.preventDefault();
+    const cleaned = devilsThesis.trim();
+    if (cleaned.length < 10) {
+      setError("Escreva sua tese ou afirmação com pelo menos 10 caracteres para acionar o Advogado do Diabo.");
+      return;
+    }
+    setDevilsLoading(true);
+    setError(null);
+    try {
+      const res = await runDevilsAdvocate(id, { thesis: cleaned, limit: 5 });
+      setDevilsResult(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao confrontar tese com as fontes.");
+    } finally {
+      setDevilsLoading(false);
+    }
+  }
 
   const leave = useCallback(() => {
     router.replace("/entrar");
@@ -350,6 +375,103 @@ function DefesaInner() {
             </div>
 
             <AudioBriefPlayer projectId={id} examinerStyle={selectedProfile} />
+
+            {/* Advogado do Diabo: Contra-argumentos e divergências nas próprias fontes */}
+            <section className="sheet-elevated rounded-[16px] p-6 space-y-4">
+              <div>
+                <h2 className="font-editorial text-[20px] font-semibold text-ink">
+                  Advogado do Diabo — Teste sua tese contra suas fontes
+                </h2>
+                <p className="mt-1 text-[13px] text-locked leading-relaxed">
+                  Escreva uma afirmação central da sua defesa. O sistema localiza ressalvas e divergências numéricas diretamente nos trechos verificados do seu acervo para você preparar a delimitação metodológica.
+                </p>
+              </div>
+
+              <form onSubmit={(e) => void handleRunDevilsAdvocate(e)} className="space-y-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="devils-thesis" className="block text-[13px] font-medium text-ink">
+                    Afirmação ou tese que pretende defender
+                  </label>
+                  <textarea
+                    id="devils-thesis"
+                    rows={3}
+                    value={devilsThesis}
+                    onChange={(e) => setDevilsThesis(e.target.value)}
+                    placeholder="Ex.: A implementação de monitorias ativas reduziu a evasão em 45% no ciclo básico..."
+                    className="w-full rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-input)] px-3.5 py-2.5 text-[14px] text-ink focus:bg-surface focus:border-purple outline-none"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-[12px] text-locked">
+                    Toda contestação cita apenas trechos e páginas do seu projeto.
+                  </span>
+                  <Button type="submit" variant="secondary" disabled={devilsLoading}>
+                    {devilsLoading ? "Vasculhando fontes…" : "Buscar contra-argumentos nas minhas fontes"}
+                  </Button>
+                </div>
+              </form>
+
+              {devilsResult && (
+                <div className="space-y-4 pt-3 border-t border-[var(--border-subtle)]">
+                  <div className="rounded-[12px] border border-purple/30 bg-purple/5 p-4 space-y-1">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-purple">
+                      Pergunta de arguição ({devilsResult.mode === "llm_grounded" ? "ancorada em IA + citações" : "determinística"})
+                    </div>
+                    <p className="text-[15px] font-medium text-ink leading-relaxed">
+                      {devilsResult.examiner_challenge}
+                    </p>
+                  </div>
+
+                  {devilsResult.numeric_contradictions.length > 0 && (
+                    <div className="rounded-[12px] border border-orange/40 bg-orange/10 p-4 space-y-2">
+                      <div className="text-[12px] font-bold uppercase tracking-wider text-[#9A4205]">
+                        Divergências numéricas detectadas ({devilsResult.numeric_contradictions.length})
+                      </div>
+                      <ul className="space-y-2 text-[13px] text-ink">
+                        {devilsResult.numeric_contradictions.map((nc, i) => (
+                          <li key={i} className="rounded-[8px] bg-paper/70 px-3 py-2 border border-orange/25 space-y-1">
+                            <div className="font-semibold">
+                              Sua tese: {nc.thesis_value} · Fonte ({nc.document_title}, p. {nc.page}): {nc.source_value}
+                            </div>
+                            <p className="italic text-locked">&ldquo;{nc.source_excerpt}&rdquo;</p>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {devilsResult.attacks.length > 0 && (
+                    <div className="space-y-3">
+                      <div className="text-[12px] font-bold uppercase tracking-wider text-locked">
+                        Contra-argumentos ancorados ({devilsResult.attacks.length})
+                      </div>
+                      <ul className="space-y-3">
+                        {devilsResult.attacks.map((atk) => (
+                          <li
+                            key={atk.id}
+                            className="rounded-[12px] border border-[var(--border-subtle)] bg-paper/45 p-4 space-y-2"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                              <span className="font-semibold text-purple">{atk.attack_angle}</span>
+                              <span className="font-medium text-locked tabular-nums">
+                                {atk.document_title} · p. {atk.page}
+                              </span>
+                            </div>
+                            <blockquote className="font-serif-academic text-[15px] leading-relaxed text-ink border-l-2 border-purple/40 pl-3">
+                              &ldquo;{atk.quote}&rdquo;
+                            </blockquote>
+                            <div className="text-[13px] text-locked whitespace-pre-line">
+                              <strong className="text-ink">Como responder na banca:</strong>{" "}
+                              {atk.distinguishing_prompt}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
 
             {/* Histórico de Simulações */}
             {sessions.length > 0 && (

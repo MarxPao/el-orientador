@@ -5,10 +5,15 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   api,
   attachDocumentPdf,
+  BookMap,
+  BookMapPart,
   DocumentGuide,
   EnrichedClaim,
   Evidence,
+  getDocumentBookMap,
+  runTabularReview,
   Section,
+  TabularReviewResult,
   TextAnalysisWorkspace,
   TextCompareResult,
   uploadDocumentPdf,
@@ -44,6 +49,14 @@ const RELATION_OPTIONS: {
   { key: "lacuna", label: "Lacuna" },
 ];
 
+const DEFAULT_MATRIX_QUESTIONS = [
+  "Qual é o problema de pesquisa ou objetivo central?",
+  "Qual metodologia ou abordagem foi utilizada?",
+  "Qual é a amostra, corpus ou objeto analisado?",
+  "Quais são os principais resultados ou argumentos?",
+  "Quais limitações ou lacunas o texto reconhece?",
+];
+
 const TAB_TRANSITION =
   "transition-[border-color,background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]";
 
@@ -52,6 +65,19 @@ function roleBadgeClass(roleCode: string): string {
   if (roleCode === "limite_contraponto") return "bg-orange text-ink";
   if (roleCode === "metodo_recorte") return "bg-surface-muted text-ink border border-[var(--border)]";
   return "bg-purple text-paper";
+}
+
+function certaintyLabel(certainty?: string | null): string | null {
+  if (certainty === "demonstra") return "Demonstra";
+  if (certainty === "sugere") return "Sugere";
+  if (certainty === "especula") return "Especula";
+  return null;
+}
+
+function sameText(a?: string | null, b?: string | null): boolean {
+  const na = (a ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  const nb = (b ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  return !na || na === nb;
 }
 
 function makeEvidencePayload(p: EnrichedClaim): Evidence {
@@ -79,7 +105,7 @@ export function ReadingWorkbench({
   const guides = useMemo(() => textAnalysis?.document_guides ?? [], [textAnalysis]);
   const enrichedClaims = useMemo(() => textAnalysis?.enriched_claims ?? [], [textAnalysis]);
 
-  const [activeTab, setActiveTab] = useState<"dissect" | "compare">("dissect");
+  const [activeTab, setActiveTab] = useState<"dissect" | "compare" | "matrix">("dissect");
   const [selectedDocId, setSelectedDocId] = useState<string>("");
   const [docFilter, setDocFilter] = useState<DocFilter>("all");
   const [docSearch, setDocSearch] = useState<string>("");
@@ -111,6 +137,14 @@ export function ReadingWorkbench({
   const [targetSectionId, setTargetSectionId] = useState<string>("");
   const [insertingBusy, setInsertingBusy] = useState<boolean>(false);
   const [insertedSectionId, setInsertedSectionId] = useState<string | null>(null);
+
+  // Mapa de capítulos do livro + Revisão Tabular verificada
+  const [bookMaps, setBookMaps] = useState<Record<string, BookMap>>({});
+  const [chapterFilter, setChapterFilter] = useState<BookMapPart | null>(null);
+  const [reviewQuestions, setReviewQuestions] = useState<string[]>(DEFAULT_MATRIX_QUESTIONS);
+  const [newQuestionInput, setNewQuestionInput] = useState<string>("");
+  const [matrixResult, setMatrixResult] = useState<TabularReviewResult | null>(null);
+  const [matrixBusy, setMatrixBusy] = useState<boolean>(false);
 
   // Sync default selectedDocId when guides load
   useEffect(() => {
@@ -147,9 +181,29 @@ export function ReadingWorkbench({
     return guides.find((g) => g.document_id === selectedDocId) ?? guides[0];
   }, [guides, selectedDocId]);
 
-  // Reset role filter & load persisted notebook notes whenever activeDoc changes
+  // Load BookMap lazily for active PDF document
+  useEffect(() => {
+    if (!activeDoc) return;
+    if (!(activeDoc.has_pdf ?? activeDoc.claims_count > 0) || bookMaps[activeDoc.document_id]) return;
+    let cancelled = false;
+    getDocumentBookMap(projectId, activeDoc.document_id)
+      .then((bm) => {
+        if (!cancelled) {
+          setBookMaps((prev) => ({ ...prev, [activeDoc.document_id]: bm }));
+        }
+      })
+      .catch(() => {
+        // Ignore book map load failure cleanly
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, activeDoc, bookMaps]);
+
+  // Reset role & chapter filter & load persisted notebook notes whenever activeDoc changes
   useEffect(() => {
     setRoleFilter("all");
+    setChapterFilter(null);
     if (!activeDoc) return;
     setNotebookOpen(activeDoc.passages.length > 0);
     try {
@@ -230,20 +284,21 @@ export function ReadingWorkbench({
     }
   }
 
-  async function handleDissectDoc(docId: string) {
+  async function handleDissectDoc(docId: string, force = false) {
     setDissectingId(docId);
     setLocalError(null);
     setLocalNotice(null);
     try {
+      const qs = force ? "?force=true" : "";
       const updated = await api<TextAnalysisWorkspace>(
-        `/projects/${projectId}/documents/${docId}/dissect`,
+        `/projects/${projectId}/documents/${docId}/dissect${qs}`,
         { method: "POST" }
       );
       onWorkspaceUpdated(updated, true);
       const updatedGuide = updated.document_guides.find((g) => g.document_id === docId);
       setLocalNotice(
         updatedGuide && updatedGuide.claims_count > 0
-          ? `${updatedGuide.claims_count} trecho(s) literal(is) verificado(s) e classificado(s) para “${updatedGuide.title}”.`
+          ? `${updatedGuide.claims_count} trecho(s) verificado(s) e elaborados para “${updatedGuide.title}”.`
           : "Documento atualizado."
       );
     } catch (err) {
@@ -304,7 +359,7 @@ export function ReadingWorkbench({
           relation_type: relationType,
           student_analysis: studentAnalysis.trim() || undefined,
           section_id: insertIntoSection ? targetSectionId : sections[0]?.id,
-          intensity: 35,
+          intensity: 60,
           insert_into_section: insertIntoSection,
         },
       });
@@ -349,11 +404,54 @@ export function ReadingWorkbench({
     return counts;
   }, [activeDoc]);
 
+  const activeBookMap = activeDoc ? bookMaps[activeDoc.document_id] ?? null : null;
+
   const visiblePassages = useMemo(() => {
     if (!activeDoc) return [];
-    if (roleFilter === "all") return activeDoc.passages;
-    return activeDoc.passages.filter((p) => p.role_code === roleFilter);
-  }, [activeDoc, roleFilter]);
+    return activeDoc.passages.filter((p) => {
+      if (roleFilter !== "all" && p.role_code !== roleFilter) return false;
+      if (chapterFilter && (p.page_no < chapterFilter.start_page || p.page_no > chapterFilter.end_page)) {
+        return false;
+      }
+      return true;
+    });
+  }, [activeDoc, roleFilter, chapterFilter]);
+
+  async function handleRunMatrix() {
+    setMatrixBusy(true);
+    setLocalError(null);
+    try {
+      const res = await runTabularReview(projectId, { questions: reviewQuestions });
+      setMatrixResult(res);
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : "Erro ao gerar matriz de revisão tabular.");
+    } finally {
+      setMatrixBusy(false);
+    }
+  }
+
+  function handleExportMatrixCsv() {
+    if (!matrixResult?.csv) return;
+    const blob = new Blob([matrixResult.csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "matriz_revisao_verificada.csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function handleAddQuestion(e: React.FormEvent) {
+    e.preventDefault();
+    const cleaned = newQuestionInput.trim();
+    if (!cleaned || reviewQuestions.length >= 8) return;
+    if (!reviewQuestions.includes(cleaned)) {
+      setReviewQuestions((prev) => [...prev, cleaned]);
+    }
+    setNewQuestionInput("");
+  }
 
   const claimA = useMemo(
     () => enrichedClaims.find((c) => c.id === claimAId) ?? null,
@@ -497,6 +595,24 @@ export function ReadingWorkbench({
               <span className="rounded-full bg-paper px-2 py-0.5 text-[12px] text-locked tabular-nums">
                 {enrichedClaims.length}
               </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "matrix"}
+              onClick={() => setActiveTab("matrix")}
+              className={`inline-flex min-h-[40px] items-center gap-2 rounded-[7px] px-4 font-medium cursor-pointer whitespace-nowrap active:scale-[0.98] ${TAB_TRANSITION} ${
+                activeTab === "matrix"
+                  ? "bg-surface text-ink shadow-xs"
+                  : "text-locked hover:text-ink"
+              }`}
+            >
+              <span>Matriz tabular</span>
+              {matrixResult && (
+                <span className="rounded-full bg-paper px-2 py-0.5 text-[12px] text-done tabular-nums">
+                  {matrixResult.summary.verified_count}/{matrixResult.summary.total_cells}
+                </span>
+              )}
             </button>
           </div>
 
@@ -730,6 +846,17 @@ export function ReadingWorkbench({
                     >
                       Confrontar este texto →
                     </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={dissectingId === activeDoc.document_id}
+                      onClick={() => void handleDissectDoc(activeDoc.document_id, true)}
+                      className="whitespace-nowrap"
+                    >
+                      {dissectingId === activeDoc.document_id
+                        ? "Reanalisando com IA…"
+                        : "Reanalisar com IA"}
+                    </Button>
                   </>
                 )}
               </div>
@@ -796,6 +923,66 @@ export function ReadingWorkbench({
               </div>
             ) : (
               <>
+                {activeDoc.analysis_mode === "mechanical" && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-orange/15 px-6 py-3">
+                    <p className="text-[13px] text-ink">
+                      Estes trechos vieram apenas de recorte mecânico inicial (sem leitura conceitual por IA).
+                    </p>
+                    {activeDocHasPdf && (
+                      <Button
+                        type="button"
+                        variant="primary"
+                        disabled={dissectingId === activeDoc.document_id}
+                        onClick={() => void handleDissectDoc(activeDoc.document_id, true)}
+                        className="whitespace-nowrap"
+                      >
+                        {dissectingId === activeDoc.document_id
+                          ? "Lendo com IA…"
+                          : "Reanalisar com IA agora"}
+                      </Button>
+                    )}
+                  </div>
+                )}
+
+                {(activeDoc.summary_overview || activeDoc.analysis_mode === "ai") && (
+                  <div className="border-b border-[var(--border-subtle)] bg-paper/30 px-6 py-5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="font-editorial font-semibold text-[17px] text-ink">
+                        Síntese analítica da obra
+                      </h4>
+                      <span className="rounded-[6px] bg-skipped-bg px-2.5 py-0.5 text-[11px] font-semibold text-purple">
+                        {activeDoc.ai_model
+                          ? `Leitura por IA (${activeDoc.ai_model}) · confira nas citações abaixo`
+                          : "Síntese por IA · confira nas citações abaixo"}
+                      </span>
+                    </div>
+
+                    <p className="text-[14px] font-semibold leading-relaxed text-ink max-w-[68ch]">
+                      {activeDoc.core_thesis}
+                    </p>
+
+                    {activeDoc.summary_overview &&
+                      !sameText(activeDoc.summary_overview, activeDoc.core_thesis) && (
+                        <p className="text-[14px] leading-relaxed text-locked max-w-[68ch]">
+                          {activeDoc.summary_overview}
+                        </p>
+                      )}
+
+                    {activeDoc.key_axes && activeDoc.key_axes.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {activeDoc.key_axes.map((axis) => (
+                          <span
+                            key={axis}
+                            className="rounded-[6px] border border-[var(--border)] bg-surface px-2.5 py-0.5 text-[12px] font-medium text-ink"
+                          >
+                            {axis}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Conexões com outros PDFs da biblioteca (quando existentes) */}
                 {activeDoc.shared_bridges.length > 0 && (
                   <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-done/8 px-6 py-2.5 text-[13px]">
@@ -811,6 +998,69 @@ export function ReadingWorkbench({
                         <span className="text-locked">→ {br.other_document_title}</span>
                       </button>
                     ))}
+                  </div>
+                )}
+
+                {/* Mapa de capítulos / blocos do documento */}
+                {activeBookMap && activeBookMap.parts.length >= 2 && (
+                  <div className="border-b border-[var(--border-subtle)] bg-paper/50 px-6 py-2.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-locked">
+                        {activeBookMap.has_chapters ? "Mapa de capítulos / seções" : "Navegação por blocos de página"} ({activeBookMap.total_pages} pp.)
+                      </span>
+                      {chapterFilter && (
+                        <button
+                          type="button"
+                          onClick={() => setChapterFilter(null)}
+                          className="text-[12px] font-semibold text-purple hover:underline cursor-pointer"
+                        >
+                          Limpar recorte (ver todas as páginas)
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {activeBookMap.parts.map((part) => {
+                        const selected = chapterFilter?.index === part.index;
+                        return (
+                          <div key={part.index} className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setChapterFilter(selected ? null : part)}
+                              className={`min-h-[32px] rounded-[7px] px-2.5 text-[12px] font-medium cursor-pointer whitespace-nowrap tabular-nums ${TAB_TRANSITION} ${
+                                selected
+                                  ? "bg-purple text-paper"
+                                  : "border border-[var(--border-subtle)] bg-surface text-ink hover:border-purple/50"
+                              }`}
+                              title={part.excerpt_preview || part.title}
+                            >
+                              {part.title} · pp. {part.start_page}–{part.end_page}
+                            </button>
+                            {selected && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onPreviewPdf({
+                                    side: "source",
+                                    concept: part.label,
+                                    statement: part.title,
+                                    document_id: activeDoc.document_id,
+                                    document_title: activeDoc.title,
+                                    page: part.start_page,
+                                    quote: part.excerpt_preview || "",
+                                    context_before: "",
+                                    context_after: "",
+                                    has_pdf: true,
+                                  })
+                                }
+                                className="min-h-[32px] rounded-[7px] border border-purple/40 bg-paper px-2 text-[11px] font-semibold text-purple hover:bg-purple/5 cursor-pointer"
+                              >
+                                Abrir p. {part.start_page}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 
@@ -846,6 +1096,14 @@ export function ReadingWorkbench({
                   {visiblePassages.map((p) => {
                     const citeText = `“${p.quote}” ${p.citation_ref}`;
                     const isCopied = copiedKey === `quote-${p.id}`;
+                    const hasElaboratedStatement = !sameText(p.statement, p.quote);
+                    const certLabel = certaintyLabel(p.certainty);
+                    const scopeParts = [
+                      p.scope?.method ? `Método: ${p.scope.method}` : null,
+                      p.scope?.context ? `Contexto: ${p.scope.context}` : null,
+                      p.scope?.population ? `Amostra: ${p.scope.population}` : null,
+                    ].filter((v): v is string => Boolean(v));
+
                     return (
                       <li key={p.id} className="px-6 py-5 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -857,6 +1115,11 @@ export function ReadingWorkbench({
                             >
                               {p.role_label}
                             </span>
+                            {certLabel && (
+                              <span className="rounded-[6px] border border-[var(--border)] bg-paper px-2 py-0.5 text-[11px] font-medium text-locked">
+                                {certLabel}
+                              </span>
+                            )}
                             {p.concepts.length > 0 && (
                               <span className="text-[13px] font-semibold text-ink">
                                 {p.concepts.map((c) => c.label).join(", ")}
@@ -868,9 +1131,21 @@ export function ReadingWorkbench({
                           </span>
                         </div>
 
+                        {hasElaboratedStatement && (
+                          <p className="text-[15px] font-semibold leading-snug text-ink max-w-[68ch]">
+                            {p.statement}
+                          </p>
+                        )}
+
                         <blockquote className="font-serif-academic text-[16px] leading-[1.6] text-ink max-w-[68ch]">
                           <mark className="mark-orange">{p.quote}</mark>
                         </blockquote>
+
+                        {scopeParts.length > 0 && (
+                          <p className="text-[12px] text-locked">
+                            {scopeParts.join(" · ")}
+                          </p>
+                        )}
 
                         <p className="text-[13px] text-locked leading-relaxed">
                           <span className="font-semibold text-ink">Como ler e usar:</span>{" "}
@@ -1036,11 +1311,14 @@ export function ReadingWorkbench({
                         }}
                         className="w-full h-[42px] rounded-[10px] border border-[var(--border-subtle)] bg-surface px-3 text-[13px] text-ink focus:border-purple outline-none"
                       >
-                        {enrichedClaims.map((ec) => (
-                          <option key={ec.id} value={ec.id}>
-                            {ec.citation_ref} · {ec.role_label} — {ec.quote.slice(0, 62)}…
-                          </option>
-                        ))}
+                        {enrichedClaims.map((ec) => {
+                          const preview = !sameText(ec.statement, ec.quote) ? ec.statement : ec.quote;
+                          return (
+                            <option key={ec.id} value={ec.id}>
+                              {ec.citation_ref} · {ec.role_label} — {preview.slice(0, 62)}…
+                            </option>
+                          );
+                        })}
                       </select>
                     </label>
 
@@ -1058,6 +1336,11 @@ export function ReadingWorkbench({
                             {claimA.citation_ref}
                           </span>
                         </div>
+                        {!sameText(claimA.statement, claimA.quote) && (
+                          <p className="text-[14px] font-semibold leading-snug text-ink">
+                            {claimA.statement}
+                          </p>
+                        )}
                         <blockquote className="font-serif-academic text-[15px] leading-relaxed text-ink">
                           <mark className="mark-orange">“{claimA.quote}”</mark>
                         </blockquote>
@@ -1087,11 +1370,14 @@ export function ReadingWorkbench({
                         }}
                         className="w-full h-[42px] rounded-[10px] border border-[var(--border-subtle)] bg-surface px-3 text-[13px] text-ink focus:border-purple outline-none"
                       >
-                        {enrichedClaims.map((ec) => (
-                          <option key={ec.id} value={ec.id}>
-                            {ec.citation_ref} · {ec.role_label} — {ec.quote.slice(0, 62)}…
-                          </option>
-                        ))}
+                        {enrichedClaims.map((ec) => {
+                          const preview = !sameText(ec.statement, ec.quote) ? ec.statement : ec.quote;
+                          return (
+                            <option key={ec.id} value={ec.id}>
+                              {ec.citation_ref} · {ec.role_label} — {preview.slice(0, 62)}…
+                            </option>
+                          );
+                        })}
                       </select>
                     </label>
 
@@ -1109,6 +1395,11 @@ export function ReadingWorkbench({
                             {claimB.citation_ref}
                           </span>
                         </div>
+                        {!sameText(claimB.statement, claimB.quote) && (
+                          <p className="text-[14px] font-semibold leading-snug text-ink">
+                            {claimB.statement}
+                          </p>
+                        )}
                         <blockquote className="font-serif-academic text-[15px] leading-relaxed text-ink">
                           <mark className="mark-orange">“{claimB.quote}”</mark>
                         </blockquote>
@@ -1286,6 +1577,175 @@ export function ReadingWorkbench({
                       )}
                     </div>
                   </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ABA 3: Matriz de Revisão Tabular com Pin-Cite Verificado */}
+      {guides.length > 0 && activeTab === "matrix" && (
+        <div className="p-6 space-y-5 bg-surface">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="max-w-[65ch] space-y-1">
+              <h3 className="font-editorial font-semibold text-[20px] text-ink">
+                Matriz sistemática de revisão com Pin-Cite verificável
+              </h3>
+              <p className="text-[14px] text-locked leading-relaxed">
+                Faz as mesmas perguntas para todos os PDFs do projeto. Uma célula só fica verde quando a citação literal existe na página indicada.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              {matrixResult && (
+                <Button type="button" variant="secondary" onClick={handleExportMatrixCsv}>
+                  Exportar CSV
+                </Button>
+              )}
+              <Button type="button" variant="primary" disabled={matrixBusy} onClick={() => void handleRunMatrix()}>
+                {matrixBusy ? "Analisando fontes…" : "Executar matriz verificada"}
+              </Button>
+            </div>
+          </div>
+
+          <div className="rounded-[12px] border border-[var(--border-subtle)] bg-paper/45 p-4 space-y-3">
+            <div className="text-[12px] font-bold uppercase tracking-wider text-locked">
+              Perguntas da revisão ({reviewQuestions.length}/8)
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {reviewQuestions.map((q, idx) => (
+                <span
+                  key={`${q}-${idx}`}
+                  className="inline-flex items-center gap-2 rounded-[8px] border border-[var(--border)] bg-surface px-3 py-1.5 text-[13px] text-ink"
+                >
+                  <span>{idx + 1}. {q}</span>
+                  {reviewQuestions.length > 1 && (
+                    <button
+                      type="button"
+                      aria-label={`Remover pergunta ${idx + 1}`}
+                      onClick={() => setReviewQuestions((prev) => prev.filter((_, i) => i !== idx))}
+                      className="text-locked hover:text-ink font-bold cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  )}
+                </span>
+              ))}
+            </div>
+            {reviewQuestions.length < 8 && (
+              <form onSubmit={handleAddQuestion} className="flex flex-wrap items-center gap-2 pt-1">
+                <input
+                  type="text"
+                  value={newQuestionInput}
+                  onChange={(e) => setNewQuestionInput(e.target.value)}
+                  aria-label="Adicionar pergunta personalizada na matriz"
+                  placeholder="Adicionar pergunta personalizada (ex.: Qual instrumento de coleta?)"
+                  className="h-[40px] min-w-[260px] flex-1 rounded-[9px] border border-[var(--border-subtle)] bg-surface px-3 text-[13px] text-ink focus:border-purple outline-none"
+                />
+                <Button type="submit" variant="secondary" disabled={!newQuestionInput.trim()}>
+                  + Pergunta
+                </Button>
+              </form>
+            )}
+          </div>
+
+          {matrixResult && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-3 text-[13px] text-locked tabular-nums">
+                <span className="font-semibold text-done">
+                  {matrixResult.summary.verified_count} verificadas por citação literal
+                </span>
+                {matrixResult.summary.unverified_count > 0 && (
+                  <span className="font-semibold text-[#9A4205]">
+                    · {matrixResult.summary.unverified_count} sem confirmação literal
+                  </span>
+                )}
+                <span>· {matrixResult.summary.not_found_count} não constam</span>
+                <span>· Motor: {matrixResult.summary.model}</span>
+              </div>
+
+              {matrixResult.rows.length === 0 ? (
+                <div className="rounded-[12px] border border-dashed border-[var(--border)] p-6 text-[14px] text-locked">
+                  Nenhum documento com texto extraído encontrado neste projeto ainda. Envie ou disseque um PDF na aba ao lado.
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-[12px] border border-[var(--border-subtle)]">
+                  <table className="w-full min-w-[760px] border-collapse text-left text-[13px]">
+                    <thead className="bg-paper border-b border-[var(--border-subtle)] text-[12px] font-bold uppercase tracking-wider text-locked">
+                      <tr>
+                        <th className="sticky left-0 z-10 bg-paper p-3.5 min-w-[220px] border-r border-[var(--border-subtle)]">
+                          Fonte bibliográfica
+                        </th>
+                        {matrixResult.questions.map((q, qi) => (
+                          <th key={qi} className="p-3.5 min-w-[230px]">
+                            {qi + 1}. {q}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-subtle)] bg-surface">
+                      {matrixResult.rows.map((row) => (
+                        <tr key={row.document_id} className="align-top">
+                          <td className="sticky left-0 z-10 bg-paper/95 p-3.5 border-r border-[var(--border-subtle)] space-y-1">
+                            <div className="font-semibold text-ink leading-snug">{row.title}</div>
+                            <div className="text-[12px] text-locked">
+                              {row.authors.length > 0 ? row.authors.join(", ") : "Autoria n/d"}
+                              {row.year ? ` (${row.year})` : ""}
+                            </div>
+                          </td>
+                          {row.cells.map((cell, ci) => (
+                            <td key={ci} className="p-3.5 space-y-2">
+                              {cell.status === "verified" ? (
+                                <>
+                                  <div className="inline-flex items-center gap-1.5 rounded-[6px] bg-done/15 px-2 py-0.5 text-[11px] font-bold text-done tabular-nums">
+                                    <span>Verificado · p. {cell.page}</span>
+                                  </div>
+                                  <p className="text-ink leading-relaxed">{cell.answer}</p>
+                                  {cell.quote && (
+                                    <div className="space-y-1 border-l-2 border-done/40 pl-2.5 text-[12px] text-locked">
+                                      <p className="italic line-clamp-3">&ldquo;{cell.quote}&rdquo;</p>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onPreviewPdf({
+                                            side: "source",
+                                            concept: cell.question,
+                                            statement: cell.answer,
+                                            document_id: row.document_id,
+                                            document_title: row.title,
+                                            page: cell.page ?? 1,
+                                            quote: cell.quote,
+                                            context_before: "",
+                                            context_after: "",
+                                            has_pdf: row.has_pdf,
+                                          })
+                                        }
+                                        className="text-[12px] font-semibold text-purple hover:underline cursor-pointer"
+                                      >
+                                        Conferir no PDF (p. {cell.page}) →
+                                      </button>
+                                    </div>
+                                  )}
+                                </>
+                              ) : cell.status === "unverified" ? (
+                                <>
+                                  <div className="inline-flex items-center rounded-[6px] bg-orange/20 px-2 py-0.5 text-[11px] font-bold text-ink">
+                                    Sem confirmação literal
+                                  </div>
+                                  <p className="text-ink leading-relaxed">{cell.answer}</p>
+                                  {cell.reason && (
+                                    <p className="text-[11px] text-locked">{cell.reason}</p>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="text-locked italic">Não consta no texto</span>
+                              )}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </div>

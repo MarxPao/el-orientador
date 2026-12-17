@@ -39,6 +39,7 @@ class Repo(Protocol):
     def save_pages(self, document_id: str, pages: list[str], sources: list[str] | None = None) -> None: ...
     def get_pages(self, document_id: str) -> list[str]: ...
     def add_claims(self, document_id: str, claims: list[dict], model: str | None, prompt_version: str | None) -> int: ...
+    def delete_document_claims(self, document_id: str, prompt_versions: list[str] | None = None) -> int: ...
     def list_claims(self, document_id: str) -> list[dict]: ...
     def list_project_claims(self, project_id: str) -> list[dict]: ...
     def list_concepts(self, project_id: str) -> list[dict]: ...
@@ -270,6 +271,47 @@ class InMemoryRepo:
                                 "certainty": c.get("certainty", "desconhecido"),
                                 "prompt_version": prompt_version, "model": model})
         return len(claims)
+
+    def delete_document_claims(self, document_id, prompt_versions=None):
+        doc = self.documents.get(document_id)
+        if not doc:
+            return 0
+        project_id = doc["project_id"]
+        keep = []
+        removed = 0
+        removed_ids = set()
+        for c in self.claims:
+            matches = c["document_id"] == document_id and (
+                prompt_versions is None or c.get("prompt_version") in prompt_versions
+            )
+            if matches:
+                removed += 1
+                removed_ids.add(c["id"])
+            else:
+                keep.append(c)
+        if removed:
+            self.claims = keep
+            for e in self.edges:
+                e["evidence"] = [ev for ev in e.get("evidence", []) if ev.get("claim_id") not in removed_ids]
+            used_cids = {c["concept_id"] for c in self.claims}
+            edge_cids = {
+                cid
+                for e in self.edges
+                for cid in (e.get("source_concept"), e.get("target_concept"))
+                if cid
+            }
+            orphan_keys = [
+                k
+                for k, cid in self.concepts.items()
+                if k[0] == project_id
+                and cid not in used_cids
+                and cid not in edge_cids
+                and self.concept_created_by.get(cid, "ai") == "ai"
+            ]
+            for k in orphan_keys:
+                cid = self.concepts.pop(k)
+                self.concept_labels.pop(cid, None)
+        return removed
 
     def list_claims(self, document_id):
         return [c for c in self.claims if c["document_id"] == document_id]
@@ -1426,6 +1468,29 @@ class PostgresRepo:
                 )
         return len(claims)
 
+    def delete_document_claims(self, document_id, prompt_versions=None):
+        doc = self.get_document(document_id)
+        if not doc:
+            return 0
+        project_id = doc["project_id"]
+        with self._conn() as c:
+            if prompt_versions is None:
+                res = c.execute("DELETE FROM claims WHERE document_id = %s::uuid", (document_id,))
+            else:
+                res = c.execute(
+                    "DELETE FROM claims WHERE document_id = %s::uuid AND prompt_version = ANY(%s)",
+                    (document_id, list(prompt_versions)),
+                )
+            removed = res.rowcount or 0
+            if removed:
+                c.execute(
+                    "DELETE FROM concepts co WHERE co.project_id = %s::uuid AND co.created_by = 'ai' "
+                    "AND NOT EXISTS (SELECT 1 FROM claims cl WHERE cl.concept_id = co.id) "
+                    "AND NOT EXISTS (SELECT 1 FROM edges e WHERE e.source_concept = co.id OR e.target_concept = co.id)",
+                    (project_id,),
+                )
+        return removed
+
     def list_claims(self, document_id):
         with self._conn() as c:
             rows = c.execute(
@@ -1450,14 +1515,15 @@ class PostgresRepo:
         with self._conn() as c:
             rows = c.execute(
                 "SELECT cl.id, cl.document_id, cl.concept_id, co.label, cl.statement, cl.quote, cl.page_no, "
-                "cl.certainty::text, cl.prompt_version "
+                "cl.certainty::text, cl.prompt_version, cl.scope, cl.model "
                 "FROM claims cl JOIN documents d ON d.id = cl.document_id "
                 "LEFT JOIN concepts co ON co.id = cl.concept_id "
                 "WHERE d.project_id = %s::uuid AND cl.concept_id IS NOT NULL", (project_id,),
             ).fetchall()
         return [{"id": str(r[0]), "document_id": str(r[1]), "concept_id": str(r[2]), "concept": r[3],
                  "statement": r[4], "quote": r[5], "page_no": r[6], "quote_verified": True,
-                 "certainty": r[7] or "desconhecido", "prompt_version": r[8]} for r in rows]
+                 "certainty": r[7] or "desconhecido", "prompt_version": r[8],
+                 "scope": r[9] or {}, "model": r[10]} for r in rows]
 
     def list_concepts(self, project_id):
         with self._conn() as c:

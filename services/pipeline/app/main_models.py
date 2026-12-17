@@ -333,6 +333,16 @@ class SynthesisPlateCreateIn(BaseModel):
     citation_style: Literal["abnt", "apa"] | None = None
 
 
+class TabularReviewIn(BaseModel):
+    questions: list[str] | None = Field(default=None, max_length=8)
+    document_ids: list[str] | None = Field(default=None, max_length=20)
+
+
+class DevilsAdvocateIn(BaseModel):
+    thesis: str = Field(min_length=10, max_length=4000)
+    limit: int = Field(default=5, ge=1, le=10)
+
+
 # ---------------------------------------------------------------------------
 # Rate-limit de login (estado em memória, por processo)
 # ---------------------------------------------------------------------------

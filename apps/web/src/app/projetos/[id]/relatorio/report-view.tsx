@@ -37,6 +37,17 @@ export default function ReportView({ id }: { id: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [copiedDecl, setCopiedDecl] = useState(false);
+
+  async function handleCopyDeclaration(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedDecl(true);
+      window.setTimeout(() => setCopiedDecl(false), 1800);
+    } catch {
+      setError("Não foi possível copiar a declaração de uso de IA.");
+    }
+  }
 
   useEffect(() => {
     if (!getToken()) {
@@ -483,6 +494,67 @@ export default function ReportView({ id }: { id: string }) {
                 </h2>
 
                 <AuthorshipPrismBar prism={payload.manuscript.authorship_prism ?? null} />
+
+                {(payload.integrity_seal || payload.grounding_check) && (
+                  <div className="rounded-[12px] border border-[var(--border-subtle)] bg-paper/55 p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      {payload.integrity_seal && (
+                        <div className="text-[13px] text-ink tabular-nums">
+                          <span className="font-bold uppercase tracking-wider text-locked text-[11px] block">
+                            Selo de Integridade ({payload.integrity_seal.algorithm})
+                          </span>
+                          <span className="font-mono font-semibold text-purple">
+                            {payload.integrity_seal.short_code}
+                          </span>
+                          <span className="ml-2 text-[12px] text-locked">
+                            · {formatDate(payload.integrity_seal.sealed_at)}
+                          </span>
+                        </div>
+                      )}
+                      {payload.grounding_check && (
+                        <span
+                          className={`inline-flex items-center rounded-[6px] px-2.5 py-1 text-[12px] font-bold ${
+                            payload.grounding_check.is_valid
+                              ? "bg-done/15 text-done"
+                              : "bg-orange/20 text-[#9A4205]"
+                          }`}
+                        >
+                          {payload.grounding_check.is_valid
+                            ? `Lastro verificado (${payload.grounding_check.checked_fields} contadores)`
+                            : `${payload.grounding_check.violations.length} divergência(s) detectada(s)`}
+                        </span>
+                      )}
+                    </div>
+                    {payload.grounding_check && payload.grounding_check.violations.length > 0 && (
+                      <ul className="space-y-1 border-t border-[var(--border-subtle)] pt-2 text-[12px] text-[#9A4205]">
+                        {payload.grounding_check.violations.map((v, idx) => (
+                          <li key={idx}>{v.message}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+
+                {payload.ai_declaration_text && (
+                  <div className="rounded-[12px] border border-[var(--border-subtle)] bg-paper/45 p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-[13px] font-bold uppercase tracking-wider text-locked">
+                        Declaração Formal de Uso de IA (para orientador/banca)
+                      </h3>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => void handleCopyDeclaration(payload.ai_declaration_text!)}
+                        className="text-[12px] px-3 py-1.5 min-h-[36px]"
+                      >
+                        {copiedDecl ? "Copiado!" : "Copiar declaração"}
+                      </Button>
+                    </div>
+                    <pre className="whitespace-pre-wrap font-sans text-[13px] leading-relaxed text-ink bg-surface rounded-[8px] border border-[var(--border-subtle)] p-3.5">
+                      {payload.ai_declaration_text}
+                    </pre>
+                  </div>
+                )}
 
                 <p className="text-[15px] text-ink leading-relaxed">
                   Nenhuma afirmação entra sem citação literal verificada por código contra o PDF original, e todo auxílio textual da IA é rastreado no Prisma de Autoria.

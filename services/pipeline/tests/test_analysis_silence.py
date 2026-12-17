@@ -163,3 +163,86 @@ def test_attach_pdf_then_dissect_extracts_verified_passages(tmp_path, monkeypatc
     assert guides[0]["has_pdf"] is True
     assert guides[0]["claims_count"] >= 2
     assert len(guides[0]["passages"]) >= 2
+
+
+def test_front_matter_pages_are_skipped_by_dissector():
+    """Cover/copyright/editorial pages must never pollute extracted passages."""
+    from app.text_analysis import extract_verified_passages_deterministic
+
+    pages = [
+        (
+            "Rachel Cristina Santos Pires Organizadores CONSTRUÇÃO CIVIL 1ª Edição Rio de Janeiro – RJ 2023. "
+            "Copyright © 2023 Epitaya Propriedade Intelectual Editora Ltda. ISBN 978-65-87809-99-9. "
+            "CONSELHO EDITORIAL Eluana Borges Profa."
+        ),
+        (
+            "A manutenção predial preventiva em escolas públicas reduz em 42% as falhas estruturais graves, "
+            "segundo levantamento longitudinal realizado em 18 municípios brasileiros. "
+            "Entretanto, a ausência de planejamento orçamentário contínuo compromete a conservação das edificações."
+        ),
+    ]
+    extracted = extract_verified_passages_deterministic(pages, "Construção Civil")
+    assert len(extracted) >= 2
+    assert all(c["page_verified"] == 2 for c in extracted)
+    assert all("copyright" not in c["quote"].lower() and "1ª edição" not in c["quote"].lower() for c in extracted)
+
+
+def test_dissect_with_llm_replaces_old_dissect_v1_and_saves_summary():
+    """When an LLM client is available, /dissect upgrades stale dissect_v1 slices with AI-synthesized claims and guide."""
+    repo = InMemoryRepo()
+    user = repo.create_user("student@usp.br", "Estudante", hash_password("pass123"))
+    project = repo.create_project(user["id"], {"title": "Manutenção Escolar", "work": "tcc"})
+    doc = repo.create_document(project["id"], {
+        "title": "Construção Civil e Inovação",
+        "storage_path": "book.pdf",
+        "analysis": "full_text",
+        "status": "extracted",
+    })
+    real_quote = "A manutenção preventiva reduziu em 42% os custos emergenciais das escolas públicas."
+    repo.save_pages(doc["id"], [f"Introdução.\n\n{real_quote} Esse padrão se manteve por três anos."])
+    repo.add_claims(doc["id"], [{
+        "concept": "Copyright Editora",
+        "statement": "Copyright © 2023 Epitaya Editora.",
+        "quote": "Introdução.",
+        "page_verified": 1,
+        "verify_method": "exact",
+        "quote_verified": True,
+    }], "deterministic_dissector_v1", "dissect_v1")
+
+    class _MockLLM:
+        model = "gemini-test-model"
+
+        def complete_json(self, system, user_prompt, schema, temperature=0.1):
+            if "claims" in (schema.get("properties") or {}):
+                return {
+                    "claims": [{
+                        "concept": "Manutenção preventiva",
+                        "statement": "A manutenção preventiva reduz substancialmente despesas emergenciais em escolas públicas.",
+                        "quote": real_quote,
+                        "page": 1,
+                        "scope": {"population": "Escolas públicas", "method": "Estudo longitudinal", "context": "Redes municipais"},
+                        "certainty": "demonstra",
+                    }]
+                }
+            if "study_questions" in (schema.get("properties") or {}):
+                return {
+                    "overview": "O estudo analisa o impacto econômico da manutenção preventiva na rede pública de ensino.",
+                    "core_thesis": "Planejar intervenções preventivas reduz custos corretivos de longo prazo.",
+                    "key_axes": ["Manutenção preventiva", "Gestão escolar"],
+                    "study_questions": ["1. Como os custos emergenciais foram medidos?"],
+                }
+            return {"concepts": []}
+
+    app = create_app(repo=repo, client=_MockLLM())
+    client = TestClient(app)
+    headers = {"Authorization": f"Bearer {create_token(user['id'])}"}
+
+    res = client.post(f"/projects/{project['id']}/documents/{doc['id']}/dissect", headers=headers)
+    assert res.status_code == 200
+    guide = res.json()["document_guides"][0]
+    assert guide["analysis_mode"] == "ai"
+    assert guide["core_thesis"] == "Planejar intervenções preventivas reduz custos corretivos de longo prazo."
+    assert guide["summary_overview"].startswith("O estudo analisa")
+    assert guide["claims_count"] == 1
+    assert guide["passages"][0]["quote"] == real_quote
+    assert guide["passages"][0]["statement"] != real_quote

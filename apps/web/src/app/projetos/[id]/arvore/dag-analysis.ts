@@ -194,7 +194,8 @@ export function computeSugiyamaPositions(
   nodes: ProgressNode[],
   rankOf: Map<string, number>,
   colGap = 285,
-  rowGap = 128
+  rowGap = 128,
+  orientation: "horizontal" | "vertical" = "horizontal"
 ): Map<string, { x: number; y: number }> {
   const byKey = new Map(nodes.map((n) => [n.key, n]));
   const maxRank = Math.max(0, ...nodes.map((n) => rankOf.get(n.key) ?? 0));
@@ -244,17 +245,29 @@ export function computeSugiyamaPositions(
 
   const maxRows = Math.max(1, ...layers.map((l) => l.length));
   const totalH = maxRows * rowGap;
+  const totalW = maxRows * colGap;
   const coords = new Map<string, { x: number; y: number }>();
 
   layers.forEach((layer, col) => {
-    const colH = layer.length * rowGap;
-    const offsetY = Math.round((totalH - colH) / 2);
-    layer.forEach((key, row) => {
-      coords.set(key, {
-        x: col * colGap,
-        y: offsetY + row * rowGap,
+    if (orientation === "vertical") {
+      const rowW = layer.length * colGap;
+      const offsetX = Math.round((totalW - rowW) / 2);
+      layer.forEach((key, row) => {
+        coords.set(key, {
+          x: offsetX + row * colGap,
+          y: col * rowGap,
+        });
       });
-    });
+    } else {
+      const colH = layer.length * rowGap;
+      const offsetY = Math.round((totalH - colH) / 2);
+      layer.forEach((key, row) => {
+        coords.set(key, {
+          x: col * colGap,
+          y: offsetY + row * rowGap,
+        });
+      });
+    }
   });
 
   return coords;

@@ -45,11 +45,30 @@ class LLMGateway:
         self.model = getattr(inner, "model", "unknown")
         try:
             params = inspect.signature(inner.complete_json).parameters
-            self._accepts_temperature = "temperature" in params or any(
-                p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
-            )
+            has_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+            self._accepts_temperature = "temperature" in params or has_kw
+            self._accepts_model_override = "model_override" in params or has_kw
+            self._accepts_thinking_level = "thinking_level" in params or has_kw
         except (TypeError, ValueError):
             self._accepts_temperature = True
+            self._accepts_model_override = False
+            self._accepts_thinking_level = False
+
+    @property
+    def fast_model(self) -> str | None:
+        return getattr(self._inner, "fast_model", None)
+
+    @property
+    def fallback_model(self) -> str | None:
+        return getattr(self._inner, "fallback_model", None)
+
+    @property
+    def last_model_used(self) -> str | None:
+        return getattr(self._inner, "last_model_used", self.model)
+
+    @property
+    def last_fallback_triggered(self) -> bool:
+        return bool(getattr(self._inner, "last_fallback_triggered", False))
 
     @property
     def circuit_open(self) -> bool:
@@ -67,15 +86,21 @@ class LLMGateway:
         schema: dict,
         temperature: float = 0.1,
         operation: str = "unspecified",
+        model_override: str | None = None,
+        thinking_level: str | None = None,
     ) -> dict:
         if self.circuit_open:
             raise LLMUnavailable("Serviço de IA temporariamente indisponível (circuito aberto).")
         started = self._clock()
+        kwargs: dict[str, Any] = {}
+        if self._accepts_temperature:
+            kwargs["temperature"] = temperature
+        if self._accepts_model_override and model_override is not None:
+            kwargs["model_override"] = model_override
+        if self._accepts_thinking_level and thinking_level is not None:
+            kwargs["thinking_level"] = thinking_level
         try:
-            if self._accepts_temperature:
-                result = self._inner.complete_json(system, user, schema, temperature=temperature)
-            else:  # test doubles may implement the narrower (system, user, schema) signature
-                result = self._inner.complete_json(system, user, schema)
+            result = self._inner.complete_json(system, user, schema, **kwargs)
         except Exception as exc:
             self._record_failure()
             log.warning(
@@ -86,7 +111,8 @@ class LLMGateway:
             )
             raise LLMUnavailable(f"Falha na chamada de IA ({type(exc).__name__}).") from exc
         self._record_success()
-        log.info("llm call ok op=%s latency_ms=%d", operation, int((self._clock() - started) * 1000))
+        used = getattr(self._inner, "last_model_used", self.model)
+        log.info("llm call ok op=%s model=%s latency_ms=%d", operation, used, int((self._clock() - started) * 1000))
         return result
 
     @property
@@ -143,12 +169,22 @@ def call_json(
     schema: dict,
     operation: str,
     temperature: float = 0.2,
+    model_override: str | None = None,
+    thinking_level: str | None = None,
 ) -> dict:
     """Call through the gateway when available; raise LLMUnavailable when there is no client."""
     if client is None:
         raise LLMUnavailable("Nenhum provedor de IA configurado.")
     if isinstance(client, LLMGateway):
-        return client.complete_json(system, user, schema, temperature, operation=operation)
+        return client.complete_json(
+            system,
+            user,
+            schema,
+            temperature,
+            operation=operation,
+            model_override=model_override,
+            thinking_level=thinking_level,
+        )
     try:
         return client.complete_json(system, user, schema)
     except Exception as exc:

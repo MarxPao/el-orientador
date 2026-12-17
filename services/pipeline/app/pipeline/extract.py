@@ -16,7 +16,7 @@ from .schemas import ExtractionOutput, VerifiedClaim
 from .verify_quotes import verify_quote
 
 PROMPTS_DIR = Path(os.environ.get("PROMPTS_DIR", Path(__file__).resolve().parents[4] / "prompts"))
-PAGES_PER_CHUNK = 5
+PAGES_PER_CHUNK = int(os.environ.get("LLM_PAGES_PER_CHUNK", "15"))
 SCHEMA = ExtractionOutput.model_json_schema()
 _TITLE_VERSION = re.compile(r"^#\s+\S+\s+[-\u2013\u2014]\s+(v[\w.]+)\s*$")
 

@@ -257,11 +257,29 @@ def judge(client: Any, text: str, criteria: list[str], context: str = "", *, sam
                              "findings": list(result.findings), "met": list(result.met)})
 
 
-def socratic_reply(client: Any, system: str, user: str, schema: dict, text_fields: list[str], *,
-                   operation: str) -> dict:
+def socratic_reply(
+    client: Any,
+    system: str,
+    user: str,
+    schema: dict,
+    text_fields: list[str],
+    *,
+    operation: str,
+    model_override: str | None = None,
+    thinking_level: str | None = None,
+) -> dict:
     """A conversational turn (next question of the gate or of the committee). The model asks; it never grades.
     Praise statements are removed from `text_fields`; an answer left empty becomes a neutral follow-up question."""
-    out = call_json(client, system, user, schema, operation=operation, temperature=TEMPERATURE)
+    out = call_json(
+        client,
+        system,
+        user,
+        schema,
+        operation=operation,
+        temperature=TEMPERATURE,
+        model_override=model_override,
+        thinking_level=thinking_level,
+    )
     for f in text_fields:
         if isinstance(out.get(f), str):
             out[f] = strip_praise(out[f]) or FALLBACK_QUESTION

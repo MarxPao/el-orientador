@@ -25,8 +25,10 @@ ALLOWED = {
     "concept_links.py": "suggests prerequisites between concepts of the sources",
     "jobs.py": "summarizes uploaded sources",
     "authorship.py": "rewrites a passage the student asked for (logged in ai_usage_log), no evaluation",
-    "text_analysis.py": "drafts a synthesis paragraph from two verified quotes, no evaluation",
     "routers/assistant.py": "answers research questions from web results, not about the student's text",
+    "ai_diagnostics.py": "minimal provider connectivity/latency probe ({ok: true}), no student text",
+    "orchestrator.py": "tier router and verification wrapper for source reading/synthesis, no student evaluation",
+    "tabular_review.py": "extracts answers from bibliographic sources with verify_quote verification, no student evaluation",
 }
 # these modules judge the student's work: they must use the harness and nothing else
 MUST_USE_HARNESS = {"gate.py", "banca.py"}

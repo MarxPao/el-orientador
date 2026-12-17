@@ -11,36 +11,134 @@ import re
 from typing import Any
 
 from .coherence import extract_plain_text
-from .llm_gateway import LLMUnavailable, call_json, text_schema
+from .concept_quality import KEYWORDS_VERSION, is_concept_claim
+from .llm_gateway import LLMUnavailable
+from .orchestrator import run_verified_json
+from .pipeline.extract import extract_claims
+from .pipeline.extract_concepts import store_llm_concepts
 from .pipeline.llm import LLMClient
 from .pipeline.verify_quotes import verify_quote
 
+_FRONT_MATTER_MARKERS = (
+    "copyright",
+    "dados internacionais de catalogação",
+    "ficha catalográfica",
+    "ficha catalografica",
+    "conselho editorial",
+    "comitê científico",
+    "comite cientifico",
+    "todos os direitos reservados",
+    "isbn",
+    "editora ltda",
+    "requisitos de sistema",
+    "adobe acrobat",
+    "sumário",
+    "índice remissivo",
+    "referências bibliográficas",
+    "ficha técnica",
+    "organizadores",
+)
 
-def classify_passage_role(statement: str, quote: str) -> dict[str, str]:
+_BOILERPLATE_SENTENCE_MARKERS = (
+    "copyright",
+    "isbn",
+    "editora",
+    "profa.",
+    "prof.",
+    "1ª edição",
+    "1a edição",
+    "edição",
+    "requisitos de sistema",
+    "adobe acrobat",
+    "conselho editorial",
+    "comitê científico",
+    "organizadores",
+    "todos os direitos reservados",
+    "catalogação na fonte",
+    "proibida a reprodução",
+    "rio de janeiro – rj",
+    "rio de janeiro, rj",
+)
+
+_READING_GUIDE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "overview": {"type": "string"},
+        "core_thesis": {"type": "string"},
+        "key_axes": {"type": "array", "items": {"type": "string"}},
+        "study_questions": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["overview", "core_thesis", "key_axes", "study_questions"],
+}
+
+_COMPARE_OUTPUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "synthesis": {"type": "string"},
+        "convergence": {"type": "string"},
+        "difference": {"type": "string"},
+        "guiding_question": {"type": "string"},
+    },
+    "required": ["synthesis"],
+}
+
+
+def is_front_matter_page(text: str) -> bool:
+    """Detect cover, copyright, editorial board, CIP catalog, and TOC pages."""
+    stripped = (text or "").strip()
+    if len(stripped) < 120:
+        return True
+    lower = stripped.lower()
+    if sum(1 for m in _FRONT_MATTER_MARKERS if m in lower) >= 1 and len(stripped) < 1800:
+        if any(
+            strong in lower
+            for strong in (
+                "copyright",
+                "dados internacionais",
+                "ficha catalográfica",
+                "conselho editorial",
+                "todos os direitos reservados",
+                "isbn",
+                "requisitos de sistema",
+                "sumário",
+            )
+        ):
+            return True
+    lines = [ln.strip() for ln in stripped.splitlines() if ln.strip()]
+    if lines:
+        avg_line_len = sum(len(ln) for ln in lines) / len(lines)
+        if avg_line_len < 34 and len(lines) >= 6 and ("sumário" in lower or "capítulo" in lower or "profa." in lower or "organizador" in lower):
+            return True
+    return False
+
+
+def select_substantive_page_indices(pages: list[str], max_pages: int = 20) -> list[int]:
+    """Choose representative substantive 0-based page indices across a PDF, skipping front-matter."""
+    substantive = [i for i, p in enumerate(pages) if not is_front_matter_page(p)]
+    if not substantive:
+        substantive = [i for i, p in enumerate(pages) if len((p or "").strip()) >= 40]
+    if not substantive:
+        return list(range(min(len(pages), max_pages)))
+    if len(substantive) <= max_pages:
+        return substantive
+    chosen: list[int] = []
+    step = (len(substantive) - 1) / (max_pages - 1)
+    for k in range(max_pages):
+        idx = substantive[round(k * step)]
+        if not chosen or chosen[-1] != idx:
+            chosen.append(idx)
+    return chosen
+
+
+def classify_passage_role(
+    statement: str,
+    quote: str,
+    certainty: str | None = None,
+    scope: dict[str, Any] | None = None,
+) -> dict[str, str]:
     """Classify a verified quote by its rhetorical-scientific role to teach the student how to read the paper."""
     combined = f"{statement} {quote}".lower()
-    if any(
-        kw in combined
-        for kw in [
-            " %",
-            "%",
-            "dados",
-            "amostra",
-            "resultado",
-            "evidencia",
-            "eleva",
-            "reduz",
-            "observou-se",
-            "empíric",
-            "taxa",
-            "pesquisa com",
-        ]
-    ):
-        return {
-            "role_code": "evidencia_empirica",
-            "role_label": "Evidência Empírica / Achado",
-            "reading_tip": "Use este trecho para comprovar com dados concretos um argumento que você abriu no parágrafo.",
-        }
+    scope_method = ((scope or {}).get("method") or "").strip() if isinstance(scope, dict) else ""
     if any(
         kw in combined
         for kw in [
@@ -62,7 +160,7 @@ def classify_passage_role(statement: str, quote: str) -> dict[str, str]:
             "role_label": "Ressalva / Limite Crítico",
             "reading_tip": "Excelente para mostrar maturidade crítica: aponte até onde a teoria funciona e onde começa o seu problema de pesquisa.",
         }
-    if any(
+    if scope_method or any(
         kw in combined
         for kw in [
             "método",
@@ -80,10 +178,32 @@ def classify_passage_role(statement: str, quote: str) -> dict[str, str]:
             "role_label": "Método / Recorte do Estudo",
             "reading_tip": "Compare o contexto em que o autor coletou os dados com o contexto do seu trabalho antes de generalizar.",
         }
+    if certainty == "demonstra" or any(
+        kw in combined
+        for kw in [
+            " %",
+            "%",
+            "dados",
+            "amostra",
+            "resultado",
+            "evidencia",
+            "eleva",
+            "reduz",
+            "observou-se",
+            "empíric",
+            "taxa",
+            "pesquisa com",
+        ]
+    ):
+        return {
+            "role_code": "evidencia_empirica",
+            "role_label": "Evidência Empírica / Achado",
+            "reading_tip": "Use este trecho para comprovar com dados concretos um argumento que você abriu no parágrafo.",
+        }
     return {
         "role_code": "definicao_conceitual",
-        "role_label": "Definição / Lente Teórica",
-        "reading_tip": "Use para definir o conceito-chave antes de confrontá-lo com estudos empíricos de outros autores.",
+        "role_label": "Conceito / Argumento Central",
+        "reading_tip": "Use para definir ou situar o argumento teórico antes de confrontá-lo com achados empíricos.",
     }
 
 
@@ -108,23 +228,37 @@ def analyze_project_texts(
     docs_by_id = {d["id"]: d for d in documents}
     project_title = project.get("title", "seu projeto")
 
-    # 1. Enrich each claim with rhetorical role, author reference, and analytical prompts
+    # Prefer real AI/semantic claims per document when available; filter out raw keyword-header entries
+    doc_has_ai_claims: dict[str, bool] = {}
+    for c in claims:
+        pv = c.get("prompt_version")
+        if pv not in (None, "dissect_v1", KEYWORDS_VERSION):
+            doc_has_ai_claims[c["document_id"]] = True
+
     enriched_claims: list[dict[str, Any]] = []
     claims_by_doc: dict[str, list[dict[str, Any]]] = {d["id"]: [] for d in documents}
     concept_to_docs: dict[str, set[str]] = {}
-    concept_labels: dict[str, str] = {}
 
     for c in claims:
+        pv = c.get("prompt_version")
+        if pv == KEYWORDS_VERSION or is_concept_claim(c):
+            continue
+        if doc_has_ai_claims.get(c["document_id"]) and pv == "dissect_v1":
+            continue
+
         doc = docs_by_id.get(c["document_id"]) or {}
-        role = classify_passage_role(c.get("statement", ""), c.get("quote", ""))
+        role = classify_passage_role(
+            c.get("statement", ""),
+            c.get("quote", ""),
+            certainty=c.get("certainty"),
+            scope=c.get("scope"),
+        )
         ref = format_author_ref(doc, c.get("page_no", 1))
         concepts = c.get("concepts") or []
         first_concept = concepts[0]["label"] if concepts else "o conceito central"
 
         for co in concepts:
-            cid = co["id"]
-            concept_labels[cid] = co["label"]
-            concept_to_docs.setdefault(cid, set()).add(c["document_id"])
+            concept_to_docs.setdefault(co["id"], set()).add(c["document_id"])
 
         item = {
             "id": c["id"],
@@ -136,6 +270,10 @@ def analyze_project_texts(
             "citation_ref": ref,
             "statement": c.get("statement", ""),
             "quote": c.get("quote", ""),
+            "certainty": c.get("certainty") or "sugere",
+            "scope": c.get("scope") or {},
+            "model": c.get("model"),
+            "prompt_version": pv,
             "concepts": concepts,
             "role_code": role["role_code"],
             "role_label": role["role_label"],
@@ -143,7 +281,7 @@ def analyze_project_texts(
             "socratic_prompts": [
                 f"Compreensão: Com suas próprias palavras, que mecanismo o autor descreve na p. {c.get('page_no', 1)} sobre {first_concept.lower()}?",
                 f"Análise Crítica: Em que contexto essa afirmação {ref} foi observada e qual é o limite dela para {project_title}?",
-                f"Conexão: Essa passagem confirma ou tensiona o que você pretendia defender na sua seção atual?",
+                "Conexão: Essa passagem confirma ou tensiona o que você pretendia defender na sua seção atual?",
             ],
         }
         enriched_claims.append(item)
@@ -161,15 +299,16 @@ def analyze_project_texts(
                     seen_c.add(co["id"])
                     doc_concepts.append(co)
 
-        # Find bridges with other documents in the project
         shared_bridges: list[dict[str, Any]] = []
+        seen_bridges: set[tuple[str, str]] = set()
         for co in doc_concepts:
             other_doc_ids = [
                 oid for oid in concept_to_docs.get(co["id"], set()) if oid != doc["id"]
             ]
             for oid in other_doc_ids:
                 other_doc = docs_by_id.get(oid)
-                if other_doc:
+                if other_doc and (co["id"], oid) not in seen_bridges:
+                    seen_bridges.add((co["id"], oid))
                     shared_bridges.append(
                         {
                             "concept_id": co["id"],
@@ -180,12 +319,47 @@ def analyze_project_texts(
                     )
 
         has_pdf = bool(doc.get("storage_path"))
-        if doc_claims:
+        raw_summary = doc.get("summary") if isinstance(doc.get("summary"), dict) else None
+        summary_overview = (raw_summary.get("overview") or "").strip() if raw_summary else ""
+        summary_thesis = (raw_summary.get("core_thesis") or "").strip() if raw_summary else ""
+        key_axes = [str(x).strip() for x in (raw_summary.get("key_axes") or []) if str(x).strip()] if raw_summary else []
+        ai_questions = [str(q).strip() for q in (raw_summary.get("study_questions") or []) if str(q).strip()] if raw_summary else []
+
+        has_ai_claims = any(dc.get("prompt_version") not in (None, "dissect_v1") for dc in doc_claims)
+        ai_model = next((dc.get("model") for dc in doc_claims if dc.get("model") and dc.get("model") != "deterministic_dissector_v1"), None) or (raw_summary.get("model") if raw_summary else None)
+
+        if has_ai_claims or summary_overview:
+            analysis_mode = "ai"
+        elif doc_claims:
+            analysis_mode = "mechanical"
+        else:
+            analysis_mode = "pending"
+
+        if summary_thesis:
+            core_thesis = summary_thesis
+        elif summary_overview:
+            core_thesis = summary_overview
+        elif doc_claims:
             core_thesis = doc_claims[0]["statement"]
         elif has_pdf:
-            core_thesis = "PDF anexado e aguardando extração de trechos literais verificados."
+            core_thesis = "PDF anexado e aguardando análise e extração de trechos verificados."
         else:
-            core_thesis = "Referência importada apenas com metadados. Anexe o PDF para extrair trechos literais verificáveis."
+            core_thesis = "Referência importada apenas com metadados. Anexe o PDF para extrair e sintetizar evidências."
+
+        concept_names = ", ".join(c["label"] for c in doc_concepts[:3])
+        study_questions = (
+            ai_questions
+            if ai_questions
+            else [
+                (
+                    f"1. Tese e Conceitos: Como “{doc.get('title') or 'este artigo'}” articula {concept_names}?"
+                    if concept_names
+                    else f"1. Tese do Autor: Qual é o argumento principal de {doc.get('title') or 'este artigo'}?"
+                ),
+                "2. Recorte e Método: As conclusões vêm de dados empíricos, estudo de caso ou revisão teórica? Qual o limite desse recorte?",
+                f"3. Conexão com o seu TCC: Como este texto sustenta ou tensiona o problema central de “{project_title}”?",
+            ]
+        )
 
         document_guides.append(
             {
@@ -196,21 +370,20 @@ def analyze_project_texts(
                 "doi": doc.get("doi"),
                 "has_pdf": has_pdf,
                 "parse_quality": doc.get("parse_quality"),
+                "analysis_mode": analysis_mode,
+                "ai_model": ai_model,
+                "summary_overview": summary_overview or None,
+                "key_axes": key_axes,
                 "status": doc.get("status", "ready"),
                 "claims_count": len(doc_claims),
                 "core_thesis": core_thesis,
                 "concepts": doc_concepts,
                 "shared_bridges": shared_bridges,
-                "study_questions": [
-                    f"1. Tese do Autor: Qual é o argumento principal de {doc.get('title') or 'este artigo'} que você não encontraria em um dicionário comum?",
-                    "2. Recorte e Evidência: As conclusões do autor vêm de dados empíricos ou de revisão teórica? Isso serve como base teórica ou como comparação de resultados no seu trabalho?",
-                    f"3. Posicionamento do Aluno: O que este texto ajuda a responder em “{project_title}” e o que ele deixa em aberto?",
-                ],
+                "study_questions": study_questions,
                 "passages": doc_claims,
             }
         )
 
-    # 3. Audit Manuscript Sections for "Boxcar Effect" (Efeito Vagão de Trem) & Analytical Depth
     manuscript_audit = audit_manuscript_structure(sections, enriched_claims)
 
     return {
@@ -331,17 +504,28 @@ def compare_and_connect_passages(
     """Compare two verified passages side by side, help the student analyze their relationship, and generate either a Socratic scaffold or a connected paragraph."""
     ref_a = format_author_ref(doc_a, claim_a.get("page_no", 1))
     ref_b = format_author_ref(doc_b, claim_b.get("page_no", 1))
-    role_a = classify_passage_role(claim_a.get("statement", ""), claim_a.get("quote", ""))
-    role_b = classify_passage_role(claim_b.get("statement", ""), claim_b.get("quote", ""))
+    role_a = classify_passage_role(
+        claim_a.get("statement", ""),
+        claim_a.get("quote", ""),
+        certainty=claim_a.get("certainty"),
+        scope=claim_a.get("scope"),
+    )
+    role_b = classify_passage_role(
+        claim_b.get("statement", ""),
+        claim_b.get("quote", ""),
+        certainty=claim_b.get("certainty"),
+        scope=claim_b.get("scope"),
+    )
 
     concept_a = claim_a.get("concept") or "o primeiro conceito"
     concept_b = claim_b.get("concept") or "o segundo conceito"
+    stmt_a = (claim_a.get("statement") or "").strip()
+    stmt_b = (claim_b.get("statement") or "").strip()
     quote_a = claim_a.get("quote", "").strip().rstrip(".")
     quote_b = claim_b.get("quote", "").strip().rstrip(".")
 
-    # Shared lexical tokens (>= 5 chars) to highlight concrete semantic overlap
-    words_a = set(re.findall(r"[a-zà-úç]{5,}", f"{concept_a} {quote_a}".lower()))
-    words_b = set(re.findall(r"[a-zà-úç]{5,}", f"{concept_b} {quote_b}".lower()))
+    words_a = set(re.findall(r"[a-zà-úç]{5,}", f"{concept_a} {stmt_a} {quote_a}".lower()))
+    words_b = set(re.findall(r"[a-zà-úç]{5,}", f"{concept_b} {stmt_b} {quote_b}".lower()))
     shared_terms = sorted(list(words_a & words_b))[:6]
 
     relation_labels = {
@@ -352,14 +536,13 @@ def compare_and_connect_passages(
     }
     rel_label = relation_labels.get(relation_type, relation_labels["complementaridade"])
 
-    # Build step-by-step analytical comparison for the student
     convergence_point = (
         f"Ambos os trechos dialogam no eixo de {', '.join(shared_terms[:3]) if shared_terms else f'{concept_a.lower()} e {concept_b.lower()}'}, "
-        f"permitindo fundamentar a seção “{section_title}” com mais de uma fonte primária."
+        f"permitindo fundamentar “{section_title}” com múltiplas evidências verificadas."
     )
     difference_point = (
-        f"Enquanto {ref_a} atua como {role_a['role_label'].lower()} (foco em {concept_a.lower()}), "
-        f"{ref_b} traz {role_b['role_label'].lower()} (foco em {concept_b.lower()})."
+        f"Enquanto {ref_a} atua como {role_a['role_label'].lower()} ({stmt_a or concept_a.lower()}), "
+        f"{ref_b} traz {role_b['role_label'].lower()} ({stmt_b or concept_b.lower()})."
     )
     guiding_question = (
         f"Para conectar os dois sem fazer 'fichamento solto': por que a evidência de {ref_b} "
@@ -369,7 +552,6 @@ def compare_and_connect_passages(
 
     student_note_clean = (student_analysis or "").strip()
 
-    # Socratic scaffold: both verified quotes + the student's own note, or an explicit [lacuna].
     if relation_type == "contraponto":
         scaffold = (
             f"Embora a literatura aponte que “{quote_a}” {ref_a}, é preciso ponderar esse achado à luz de "
@@ -407,29 +589,37 @@ def compare_and_connect_passages(
     notice: str | None = None
 
     if intensity > 55:
-        # Full dialectical synthesis requires the LLM. Without it, say so and keep the scaffold.
         try:
-            res = call_json(
+            orch = run_verified_json(
                 client,
                 (
-                    "Você é o orientador de síntese dialética. Construa UM parágrafo comparativo acadêmico "
-                    "que use obrigatoriamente as duas citações literais fornecidas, entre aspas e com a "
-                    "referência exatamente como dada, e a análise do aluno. Não acrescente fontes. "
-                    "Escreva em português brasileiro acadêmico, com frases de tamanho variado e sem "
-                    "fórmulas de transição genéricas."
+                    "Você é o orientador de síntese dialética. Analise os dois trechos fornecidos: aponte a convergência, "
+                    "a diferença de papel/recorte, uma pergunta orientadora específica ao aluno e construa UM parágrafo "
+                    "comparativo acadêmico que use obrigatoriamente as duas citações literais fornecidas, entre aspas e "
+                    "com a referência exatamente como dada, integrando a leitura do aluno sem acrescentar fontes externas."
                 ),
                 (
                     f"Seção: {section_title}\n"
                     f"Relação: {rel_label}\n"
-                    f"Trecho A: “{quote_a}” {ref_a}\n"
-                    f"Trecho B: “{quote_b}” {ref_b}\n"
+                    f"Trecho A ({role_a['role_label']} · {concept_a}): afirmação={stmt_a} | citação literal=“{quote_a}” {ref_a}\n"
+                    f"Trecho B ({role_b['role_label']} · {concept_b}): afirmação={stmt_b} | citação literal=“{quote_b}” {ref_b}\n"
                     f"Análise crítica do aluno: {student_note_clean or '(não informada)'}\n\n"
-                    'Responda em JSON: {"synthesis": "..."}'
+                    'Responda em JSON: {"convergence": "...", "difference": "...", "guiding_question": "...", "synthesis": "..."}'
                 ),
-                text_schema("synthesis"),
+                _COMPARE_OUTPUT_SCHEMA,
                 operation="compare_synthesis",
+                text_fields=["synthesis"],
+                required_anchors=[ref_a, ref_b],
+                min_chars=0,
             )
+            res = orch.data
             synthesis_text = str(res["synthesis"]).strip()
+            if isinstance(res.get("convergence"), str) and res["convergence"].strip():
+                convergence_point = res["convergence"].strip()
+            if isinstance(res.get("difference"), str) and res["difference"].strip():
+                difference_point = res["difference"].strip()
+            if isinstance(res.get("guiding_question"), str) and res["guiding_question"].strip():
+                guiding_question = res["guiding_question"].strip()
             mode_used = "sintese_assistida"
             llm_used = True
         except LLMUnavailable:
@@ -471,6 +661,109 @@ def compare_and_connect_passages(
     }
 
 
+def _is_boilerplate_sentence(text: str) -> bool:
+    lower = text.lower()
+    if any(m in lower for m in _BOILERPLATE_SENTENCE_MARKERS):
+        return True
+    letters = [ch for ch in text if ch.isalpha()]
+    if letters and sum(1 for ch in letters if ch.isupper()) / len(letters) > 0.48:
+        return True
+    return False
+
+
+def dissect_pages_with_llm(
+    pages: list[str],
+    doc_title: str,
+    doc_year: int | None,
+    project_title: str,
+    client: LLMClient,
+    max_pages: int = 20,
+) -> dict[str, Any]:
+    """Read substantive pages with the configured LLM, verify every quote deterministically, and build a cohesive reading guide."""
+    indices = select_substantive_page_indices(pages, max_pages=max_pages)
+    sampled_pages = [pages[i] for i in indices]
+    extracted = extract_claims(sampled_pages, doc_title, doc_year, client, pages_per_chunk=10)
+
+    accepted_dicts: list[dict[str, Any]] = []
+    seen_quotes: set[str] = set()
+    for vc in extracted["accepted"]:
+        q_norm = " ".join(vc.quote.split()).casefold()
+        if q_norm in seen_quotes:
+            continue
+        sampled_page_no = vc.page_verified or vc.page or 1
+        real_page_idx = indices[min(max(0, sampled_page_no - 1), len(indices) - 1)]
+        real_v = verify_quote(vc.quote, pages, expected_page=real_page_idx + 1)
+        if not real_v.found:
+            continue
+        seen_quotes.add(q_norm)
+        item = vc.model_dump(mode="json")
+        item["page_verified"] = real_v.page or (real_page_idx + 1)
+        item["char_start"] = real_v.start
+        item["char_end"] = real_v.end
+        item["verify_method"] = real_v.method
+        item["quote_verified"] = True
+        accepted_dicts.append(item)
+
+    model_name = getattr(client, "last_model_used", None) or getattr(client, "model", None) or "llm"
+    summary_dict: dict[str, Any] | None = None
+    if accepted_dicts:
+        claims_digest = "\n".join(
+            f"- [{c['concept']}] (p. {c['page_verified']}, certeza={c.get('certainty')}): {c['statement']} | Trecho: “{c['quote'][:200]}”"
+            for c in accepted_dicts[:18]
+        )
+        sample_excerpt = "\n\n".join(
+            f"[Página {idx + 1}]\n{pages[idx][:1200]}" for idx in indices[:4]
+        )
+        try:
+            orch = run_verified_json(
+                client,
+                (
+                    "Você é um orientador acadêmico rigoroso. A partir APENAS dos trechos e excertos fornecidos da obra, "
+                    "elabore uma síntese analítica coesa em português brasileiro e 3 perguntas socráticas específicas desta obra "
+                    "que ajudem o aluno a relacioná-la ao seu projeto. Não invente autores, dados ou afirmações fora do texto.\n\n"
+                    "Formato obrigatório da resposta (JSON único, objeto com exatamente estas 4 chaves):\n"
+                    '{"overview": "parágrafo de 4 a 6 frases sintetizando problema, método e conclusões da obra", '
+                    '"core_thesis": "1 a 2 frases com a tese ou contribuição central", '
+                    '"key_axes": ["eixo temático 1", "eixo 2", "eixo 3"], '
+                    '"study_questions": ["1. pergunta específica...", "2. pergunta...", "3. pergunta..."]}'
+                ),
+                (
+                    f"Projeto do aluno: {project_title}\n"
+                    f"Obra lida: {doc_title} ({doc_year or 's.d.'})\n\n"
+                    f"Afirmações verificadas extraídas da obra:\n{claims_digest}\n\n"
+                    f"Excertos representativos:\n{sample_excerpt}"
+                ),
+                _READING_GUIDE_SCHEMA,
+                operation="reading_guide",
+                temperature=0.1,
+                text_fields=["overview", "core_thesis"],
+                min_chars=40,
+            )
+            guide = orch.data
+            guide_model = orch.model_used or model_name
+            summary_dict = {
+                "overview": str(guide.get("overview") or "").strip(),
+                "core_thesis": str(guide.get("core_thesis") or "").strip(),
+                "key_axes": [str(x).strip() for x in (guide.get("key_axes") or []) if str(x).strip()][:5],
+                "study_questions": [str(q).strip() for q in (guide.get("study_questions") or []) if str(q).strip()][:3],
+                "sections": [],
+                "model": guide_model,
+                "prompt_version": "reading_guide_v1",
+                "ai_generated": True,
+            }
+        except LLMUnavailable:
+            summary_dict = None
+
+    return {
+        "claims": accepted_dicts,
+        "errors": extracted["errors"],
+        "n_chunks": extracted["n_chunks"],
+        "prompt_version": extracted["prompt_version"],
+        "model": model_name,
+        "summary": summary_dict,
+    }
+
+
 def extract_verified_passages_deterministic(
     pages: list[str],
     doc_title: str,
@@ -479,20 +772,23 @@ def extract_verified_passages_deterministic(
     Every extracted sentence is strictly verified against `pages` via `verify_quote` (Rule 1)."""
     candidates: list[dict[str, Any]] = []
     seen_quotes: set[str] = set()
+    indices = select_substantive_page_indices(pages, max_pages=len(pages))
 
-    for page_idx, page_text in enumerate(pages):
+    for page_idx in indices:
+        page_text = pages[page_idx]
         raw_sentences = re.split(r"(?<=[.!?])\s+|\n{2,}", page_text.strip())
         for sent in raw_sentences:
             clean = re.sub(r"\s+", " ", sent).strip()
             if len(clean) < 35 or len(clean) > 320:
                 continue
+            if _is_boilerplate_sentence(clean):
+                continue
             if clean.lower() in seen_quotes:
                 continue
-            r = verify_quote(clean, pages)
+            r = verify_quote(clean, pages, expected_page=page_idx + 1)
             if not r.found:
                 continue
 
-            # Derive a concise concept label from significant words in the sentence or title
             words = [
                 w
                 for w in re.findall(r"[A-Za-zÀ-ÿçÇ]{5,}", clean)
