@@ -118,5 +118,24 @@ def test_empty_env_values_fall_back_to_defaults(monkeypatch):
     monkeypatch.setenv("LLM_MODEL", "")
     g = GeminiClient(api_key="k", transport=Recorder([]))
     assert g.base_url.startswith("https://generativelanguage") and g.model == "gemini-2.0-flash"
+
+
+def test_timeout_cascades_to_fallback_or_raises_llm_error():
+    t = Recorder([TimeoutError("read timed out"), ok({"resumo": "fallback ok"})])
+    c = OpenAICompatClient(
+        api_key="xai-secret",
+        model="primary-slow",
+        fallback_model="fast-fallback",
+        transport=t,
+        sleep=lambda s: None,
+    )
+    assert c.complete_json("s", "u", SCHEMA) == {"resumo": "fallback ok"}
+    assert c.last_model_used == "fast-fallback"
+    assert c.last_fallback_triggered is True
+
+    t_fail = Recorder([TimeoutError("read timed out")] * 3)
+    c_fail = OpenAICompatClient(api_key="xai-secret", model="primary-slow", transport=t_fail, sleep=lambda s: None)
+    with pytest.raises(LLMError):
+        c_fail.complete_json("s", "u", SCHEMA)
     c, _ = make([])
     assert c.base_url == "https://api.x.ai/v1" and c.model == "grok-4"

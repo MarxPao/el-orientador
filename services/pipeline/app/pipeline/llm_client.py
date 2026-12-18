@@ -13,6 +13,7 @@ Privacy: prompts and responses are never logged; errors carry only status/reason
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -32,6 +33,8 @@ EMBED_BATCH = 50
 MAX_RETRIES = 2  # retries after the first attempt (3 attempts total)
 _COOLDOWN_429_SECONDS = 60.0
 _COOLDOWN_503_SECONDS = 45.0
+_COOLDOWN_TIMEOUT_SECONDS = 120.0
+DEFAULT_TIMEOUT_SECONDS = float(os.environ.get("LLM_TIMEOUT_SECONDS", "90"))
 
 _THINK_BLOCK_RE = re.compile(r"<think>[\s\S]*?(?:</think>|$)", re.I)
 _JSON_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.I)
@@ -59,7 +62,7 @@ class LLMError(RuntimeError):
 
 def _urllib_transport(url: str, headers: dict, body: bytes) -> str:
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
-    with urllib.request.urlopen(req, timeout=120) as resp:
+    with urllib.request.urlopen(req, timeout=DEFAULT_TIMEOUT_SECONDS) as resp:
         return resp.read().decode("utf-8")
 
 
@@ -131,7 +134,12 @@ class GeminiClient:
             return sorted(ordered, key=lambda m: self._cooldown_until.get(m, 0.0))
 
     def _mark_cooldown(self, model_name: str, code: int) -> None:
-        secs = _COOLDOWN_429_SECONDS if code == 429 else _COOLDOWN_503_SECONDS
+        if code == 429:
+            secs = _COOLDOWN_429_SECONDS
+        elif code == 408:
+            secs = _COOLDOWN_TIMEOUT_SECONDS
+        else:
+            secs = _COOLDOWN_503_SECONDS
         with self._cooldown_lock:
             self._cooldown_until[model_name] = self._clock() + secs
 
@@ -186,8 +194,19 @@ class GeminiClient:
                         break
                     if exc.code not in (408, 429, 500, 502, 503, 504):
                         raise LLMError(f"Falha na chamada ao LLM ({last}); não será repetida.") from None
+                except TimeoutError:
+                    last = "tempo esgotado (timeout)"
+                    if has_next_candidate:
+                        self._mark_cooldown(cand, 408)
+                        break
                 except urllib.error.URLError as exc:
                     last = f"erro de rede ({exc.reason})"
+                    if has_next_candidate:
+                        break
+                except (http.client.HTTPException, OSError) as exc:
+                    last = f"erro de rede ({type(exc).__name__})"
+                    if has_next_candidate:
+                        break
                 except (json.JSONDecodeError, KeyError, IndexError, TypeError):
                     last = "resposta não é JSON válido ou veio em formato inesperado"
                 except jsonschema.ValidationError as exc:
@@ -237,8 +256,12 @@ class GeminiClient:
                     last = f"HTTP {exc.code}"
                     if exc.code not in (408, 429, 500, 502, 503, 504):
                         raise LLMError(f"Falha ao gerar embeddings ({last}); não será repetida.") from None
+                except TimeoutError:
+                    last = "tempo esgotado (timeout)"
                 except urllib.error.URLError as exc:
                     last = f"erro de rede ({exc.reason})"
+                except (http.client.HTTPException, OSError) as exc:
+                    last = f"erro de rede ({type(exc).__name__})"
                 except (json.JSONDecodeError, KeyError, IndexError, TypeError, ValueError):
                     last = "resposta de embeddings em formato inesperado"
                 if attempt < MAX_RETRIES:
