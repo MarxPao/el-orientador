@@ -56,12 +56,12 @@ _TABULAR_SCHEMA = {
             "type": "array",
             "items": {
                 "type": "object",
-                "required": ["question", "answer", "page", "quote"],
+                "required": ["question", "answer"],
                 "properties": {
                     "question": {"type": "string"},
                     "answer": {"type": "string"},
-                    "page": {"type": "integer"},
-                    "quote": {"type": "string"},
+                    "page": {"type": ["integer", "null"]},
+                    "quote": {"type": ["string", "null"]},
                 },
             },
         }
@@ -364,11 +364,11 @@ def _review_document_with_llm(doc: dict[str, Any], questions: list[str], client:
     system = (
         "Você realiza revisão sistemática rigorosa de um documento acadêmico.\n"
         "Responda SOMENTE em JSON válido no formato:\n"
-        '{"answers": [{"question": str, "answer": str, "page": int, "quote": str}]}\n'
+        '{"answers": [{"question": str, "answer": str, "page": int | null, "quote": str}]}\n'
         "Regras obrigatórias:\n"
         "- Responda cada pergunta exatamente com o mesmo texto em `question`.\n"
         "- `quote` deve ser uma cópia LITERAL (mínimo 20 caracteres, sem elipses '...') retirada da página indicada em `[Página N]`.\n"
-        "- Se o texto não responder à pergunta, use `answer`: \"nao_consta\", `page`: 1, `quote`: \"\".\n"
+        "- Se o texto não responder à pergunta, use `answer`: \"nao_consta\", `page`: null, `quote`: \"\".\n"
         "- Nunca invente citação nem extrapole fora do texto."
     )
     user = (
@@ -425,12 +425,12 @@ def _review_document_deterministic(doc: dict[str, Any], questions: list[str]) ->
             cells.append({
                 "question": q,
                 "answer": answer,
-                "status": "verified",
-                "verified": True,
+                "status": "unverified",
+                "verified": False,
                 "page": page_no,
                 "quote": quote,
-                "method": "exact",
-                "reason": None,
+                "method": "keyword_hint",
+                "reason": "Trecho localizado apenas por palavras-chave sem análise semântica da IA — confirme se responde à pergunta.",
             })
         else:
             cells.append({

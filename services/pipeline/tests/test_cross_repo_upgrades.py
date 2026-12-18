@@ -126,10 +126,13 @@ def test_tabular_review_verifies_quotes_deterministically_and_exports_csv():
     assert cells[2]["status"] == "not_found" and cells[2]["verified"] is False
     assert "Evasão na Engenharia" in res["csv"]
 
-    # Deterministic mode without LLM
+    # Deterministic mode without LLM: returns literal hint for human review, never green verified
     det = run_tabular_review(docs, questions=["Qual é o problema de pesquisa?"], client=None)
     assert det["summary"]["mode"] == "deterministic"
-    assert det["rows"][0]["cells"][0]["status"] == "verified"
+    assert det["rows"][0]["cells"][0]["status"] == "unverified"
+    assert det["rows"][0]["cells"][0]["verified"] is False
+    assert det["rows"][0]["cells"][0]["method"] == "keyword_hint"
+    assert det["rows"][0]["cells"][0]["quote"]
 
 
 # 3. Devil's Advocate & Numeric Contradictions (de-jure/advogado_do_diabo + contradicoes)

@@ -13,8 +13,12 @@ _JUNK_TITLE = re.compile(
     re.I,
 )
 _YEAR = re.compile(r"\b(19[5-9]\d|20[0-4]\d)\b")
-_NOT_A_NAME = re.compile(r"\b(universidade|faculdade|instituto|departamento|revista|journal|programa|curso|resumo|abstract|"
-                         r"sum[áa]rio|isbn|issn|doi|www|http|editora|vol\.|n\.|p[áa]g)\b", re.I)
+_NOT_A_NAME = re.compile(
+    r"\b(universidade|university|faculdade|school|college|campus|instituto|departamento|department|center|centre|"
+    r"revista|journal|programa|curso|resumo|abstract|sum[áa]rio|isbn|issn|doi|www|http|editora|vol\.|n\.|p[áa]g|"
+    r"brazil|brasil|malaysia|turkey|spain|portugal|united states|england)\b",
+    re.I,
+)
 
 
 def _clean(s: str) -> str:
@@ -33,6 +37,8 @@ def _authors_from(s: str) -> list[str]:
 
 def _looks_like_name(line: str) -> bool:
     line = _clean(line)
+    if line.count(",") >= 2:
+        return False
     words = line.split()
     if not (2 <= len(words) <= 5) or _NOT_A_NAME.search(line) or any(ch.isdigit() for ch in line):
         return False
@@ -96,6 +102,7 @@ def extract_metadata(path: Path) -> dict:
                     elif run:
                         break
                 cand = _clean(" ".join(run))
+                cand = re.sub(r"^\d{1,4}\s+(?=[A-Za-zÁÉÍÓÚÂÊÔÃÕÇ])", "", cand)
                 if _plausible_title(cand) and len(run) <= 4:
                     out["title"] = cand
                     if "authors" not in out:  # the lines right below the title that look like personal names

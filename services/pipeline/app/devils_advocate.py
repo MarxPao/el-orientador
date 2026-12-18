@@ -30,8 +30,28 @@ _STOPWORDS = frozenset({
 _COUNTER_MARKERS = (
     "entretanto", "contudo", "porem", "porém", "todavia", "limitação", "limitacao",
     "limite", "ressalva", "nao confirma", "não confirma", "nao garante", "não garante",
-    "diverge", "insuficiente", "critica", "crítica", "contrario", "contrário", "embora",
+    "diverge", "insuficiente", "critica", "crítica", "contrario", "contrário",
+    "estresse", "pressao", "pressão", "however", "limitation", "stress", "pressure",
+    "fear of failure", "only when", "not inevitable", "fail", "outperforms",
 )
+
+_BILINGUAL_BRIDGE: dict[str, tuple[str, ...]] = {
+    "avaliacao": ("assessment", "evaluation", "assessments"),
+    "formativa": ("formative",),
+    "aprendizagem": ("learning",),
+    "ativa": ("active",),
+    "autorregulada": ("self", "regulated"),
+    "desempenho": ("performance", "marks", "accuracy", "learning", "outcomes"),
+    "melhoria": ("improve", "improvement", "favour", "favor", "better"),
+    "garantem": ("ensure", "guarantee", "response", "support"),
+    "professor": ("teacher", "teaching", "faculty"),
+    "docente": ("teacher", "teaching", "faculty"),
+    "mediacao": ("teacher", "feedback", "proactive", "scaffolding"),
+    "aluno": ("student", "students"),
+    "estudante": ("student", "students"),
+    "evasao": ("dropout", "retention"),
+    "amostra": ("sample", "dataset", "datasets"),
+}
 
 _CHALLENGE_SCHEMA = {
     "type": "object",
@@ -42,9 +62,19 @@ _CHALLENGE_SCHEMA = {
 }
 
 
-def _terms(text: str) -> set[str]:
+def _terms(text: str, expand_bilingual: bool = False) -> set[str]:
     norm, _ = normalize_with_map(text)
-    return {w for w in re.findall(r"[a-z0-9]{4,}", norm) if w not in _STOPWORDS}
+    base = {w for w in re.findall(r"[a-z0-9]{4,}", norm) if w not in _STOPWORDS}
+    if expand_bilingual:
+        extra: set[str] = set()
+        for w in base:
+            for k, targets in _BILINGUAL_BRIDGE.items():
+                if w == k or w.startswith(k[:5]):
+                    extra.update(targets)
+                elif w in targets:
+                    extra.add(k)
+        base |= extra
+    return base
 
 
 def _clean_space(text: str) -> str:
@@ -68,7 +98,7 @@ def detect_numeric_contradictions(
     if not any(thesis_nums.values()):
         return []
 
-    thesis_terms = _terms(thesis)
+    thesis_terms = _terms(thesis, expand_bilingual=True)
     out: list[dict[str, Any]] = []
     seen: set[tuple[str, int, str]] = set()
 
@@ -149,16 +179,28 @@ def challenge_thesis(
     """Assemble grounded counter-arguments and numeric contradictions for oral defense prep."""
     docs_by_id = {str(d.get("id")): d for d in documents}
     thesis_clean = _clean_space(thesis)
-    thesis_terms = _terms(thesis_clean)
+    thesis_terms = _terms(thesis_clean, expand_bilingual=True)
 
-    ranked: list[tuple[int, bool, dict[str, Any]]] = []
+    dedup: dict[str, tuple[int, bool, bool, dict[str, Any]]] = {}
     for c in claims:
         quote = _clean_space(str(c.get("quote") or ""))
         if not quote:
             continue
+        q_key, _ = normalize_with_map(quote)
+        if not q_key:
+            continue
         score, explicit_counter = _score_counter_claim(c, thesis_terms)
-        if score > 0 or len(claims) <= limit:
-            ranked.append((score, explicit_counter, c))
+        has_distinct_stmt = normalize_with_map(str(c.get("statement") or ""))[0] != q_key
+        prev = dedup.get(q_key)
+        candidate_tuple = (score, explicit_counter, has_distinct_stmt, c)
+        if prev is None or (score, has_distinct_stmt) > (prev[0], prev[2]):
+            dedup[q_key] = candidate_tuple
+
+    ranked: list[tuple[int, bool, dict[str, Any]]] = [
+        (score, explicit_counter, c)
+        for score, explicit_counter, _, c in dedup.values()
+        if score > 0 or len(dedup) <= limit
+    ]
 
     ranked.sort(key=lambda item: (item[0], 1 if item[1] else 0), reverse=True)
     selected = ranked[:max(1, limit)]

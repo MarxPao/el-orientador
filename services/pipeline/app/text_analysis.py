@@ -130,6 +130,13 @@ def select_substantive_page_indices(pages: list[str], max_pages: int = 20) -> li
     return chosen
 
 
+def _clean_display_quote(quote: str) -> str:
+    """Clean PDF line-break soft hyphens and erratic line breaks for readable quote display."""
+    cleaned = re.sub(r"\u00ad\s*[\r\n]+\s*", "", quote or "")
+    cleaned = cleaned.replace("\u00ad", "")
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
 def classify_passage_role(
     statement: str,
     quote: str,
@@ -159,6 +166,26 @@ def classify_passage_role(
             "role_code": "limite_contraponto",
             "role_label": "Ressalva / Limite Crítico",
             "reading_tip": "Excelente para mostrar maturidade crítica: aponte até onde a teoria funciona e onde começa o seu problema de pesquisa.",
+        }
+    if any(
+        kw in combined
+        for kw in [
+            "é chamado de",
+            "chama-se",
+            "diz respeito ",
+            "refere-se ",
+            "define-se",
+            "é denominado",
+            "is called",
+            "refers to",
+            "is defined as",
+            "propõe três fases",
+        ]
+    ) and not scope_method:
+        return {
+            "role_code": "definicao_conceitual",
+            "role_label": "Conceito / Argumento Central",
+            "reading_tip": "Use para definir ou situar o argumento teórico antes de confrontá-lo com achados empíricos.",
         }
     if scope_method or any(
         kw in combined
@@ -269,7 +296,7 @@ def analyze_project_texts(
             "page_no": c.get("page_no", 1),
             "citation_ref": ref,
             "statement": c.get("statement", ""),
-            "quote": c.get("quote", ""),
+            "quote": _clean_display_quote(c.get("quote", "")),
             "certainty": c.get("certainty") or "sugere",
             "scope": c.get("scope") or {},
             "model": c.get("model"),
